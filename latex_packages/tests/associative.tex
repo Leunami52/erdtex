@@ -1,0 +1,92 @@
+\documentclass{article}
+\usepackage[margin=2cm]{geometry}
+\usepackage{erdiagram}
+\begin{document}
+
+\section*{The standard example}
+\begin{erdiagram}
+  \entity{emp}(0,0){Employee}
+  \attributes[anchor=north]{emp}{*Emp no, Name}
+  \entity{proj}(8,0){Project}
+  \attributes[anchor=north]{proj}{*Proj no, Title}
+  \relationship[associative]{works}(4,0){works on}
+  \attributes[anchor=north east]{works}{Hours}
+  \link{emp}{works}{n}
+  \link{works}{proj}{n}
+  \relationship{uses}(4,-2.6){uses}
+  \link{works}{uses}{n}
+  \entity{mach}(4,-5){Machine}
+  \link{uses}{mach}{n}
+  \attributes[anchor=west]{mach}{*Serial no}
+\end{erdiagram}
+
+\section*{The same with lines written the other way round, (min,max), crow's feet}
+\begin{erdiagram}
+  \setup{card symbols=crowsfoot}
+  \entity{emp}(0,0){Employee}
+  \entity{proj}(8,0){Project}
+  \relationship[associative]{works}(4,0){works on}
+  \link{works}{emp}{n}
+  \link{proj}{works}{n}
+  \relationship{uses}(4,-2.6){uses}
+  \link{uses}{works}{n}
+  \entity{mach}(4,-5){Machine}
+  \link{mach}{uses}{c}
+\end{erdiagram}
+
+\begin{erdiagram}
+  \setup{card notation=minmax}
+  \entity{emp}(0,0){Employee}
+  \entity{proj}(8,0){Project}
+  \relationship[associative]{works}(4,0){works on}
+  \link{emp}{works}{(0,*)}
+  \link{works}{proj}{(1,*)}
+  \relationship{uses}(4,-2.6){uses}
+  \link{works}{uses}{(0,*)}
+  \entity{mach}(4,-5){Machine}
+  \link{uses}{mach}{(0,*)}
+\end{erdiagram}
+
+\section*{Gap, colour, key attributes, two lines of label, German labels}
+\begin{erdiagram}
+  \relationship[associative]{a}(0,0){plays}
+  \relationship[associative, color=yellow]{b}(3.5,0){is under\\treatment}
+  \setup{associative gap=3pt}
+  \relationship[associative]{c}(7,0){plays}
+  \relationship[associative, color=none]{d}(10.5,0){plays}
+  \attributes{a}{*Date, Fee}
+\end{erdiagram}
+
+\begin{erdiagram}[label language=german]
+  \entity{p}(0,0){Person}
+  \entity{k}(7,0){Kurs}
+  \relationship[associative]{b}(3.5,0){besucht}
+  \link{p}{b}{n}\link{b}{k}{n}
+  \relationship{e}(3.5,-2.4){erhält}
+  \entity{z}(3.5,-4.6){Zeugnis}
+  \link{b}{e}{1}\link{e}{z}{1}
+\end{erdiagram}
+
+\section*{Reported by the checks (see the log)}
+% two associative entity types linked; one with a single participant; PART_OF;
+% weak; owning a weak entity type; a generalisation; two relationships linked
+\begin{erdiagram}
+  \entity{x}(0,0){X}
+  \entity{y}(0,-2){Y}
+  \relationship[associative]{a1}(3.5,0){a1}
+  \relationship[associative]{a2}(7,0){a2}
+  \link{x}{a1}\link{y}{a1}
+  \link{a1}{a2}
+  \link{y}{a2}
+  \partof{po}(3.5,-2)
+  \link{a1}{po}
+  \relationship[associative, weak]{a3}(10.5,0){a3}
+  \relationship[dependency=Id]{w}(10.5,-2){has}
+  \entity[weak]{z}(10.5,-4){Z}
+  \link{a2}{w}\link[double]{w}{z}
+  \isa{i}(7,-4){x}{cd}
+  \link{a2}{i}
+  \relationship{r1}(0,-4){r1}\relationship{r2}(3.5,-4){r2}
+  \link{r1}{r2}
+\end{erdiagram}
+\end{document}

@@ -116,6 +116,7 @@ pub const COMMANDS: &[Command] = &[
     c("er.note", "Note", Er, "Ctrl+Shift+5"),
     c("er.subdomain", "Subdomain", Er, "Ctrl+Shift+6"),
     c("er.point", "Junction point", Er, "Ctrl+Shift+7"),
+    c("er.associative entity", "Associative entity type", Er, "Ctrl+Shift+8"),
     c("gsm.select", "Select", Gsm, "Ctrl+1"),
     c("gsm.attribute", "Attribute line", Gsm, "Ctrl+2"),
     c("gsm.abstract type", "Abstract type", Gsm, "Ctrl+3"),

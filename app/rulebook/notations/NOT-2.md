@@ -29,6 +29,7 @@ see = ["NOT-1"]
 | **key** | attributes whose values tell the entities of an entity type apart; drawn underlined. A **candidate key** is a further set of attributes that could serve as key (*Unique*) |
 | **cardinality** | how often an entity takes part in a relationship (NOT-1) |
 | **role** | the part an entity type plays in a relationship it takes part in more than once (*boss*, *staff*) |
+| **associative entity type** | a relationship type that is also an entity type, so that other relationship types can take part in it; drawn as its diamond inside a rectangle. Its entity types are its **participants** (ER-41) |
 | **weak entity type** | an entity type whose entities depend on an **owner** entity: drawn with a double border, linked by a double line to a **weak relationship type** (double diamond) |
 | **existence dependency (E)** | the dependent can't exist without its owner; its key is unique on its own |
 | **identification dependency (Id)** | includes existence dependency; the dependent's key is unique only together with its owner's key |

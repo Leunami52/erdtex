@@ -33,9 +33,9 @@
 \newcommand\opt[1]{\texttt{[}#1\texttt{]}}
 
 \title{\textbf{erdiagram} --- ER diagrams for \LaTeX\\[2pt]
-  \large with n-notation, min-max cardinalities or crow's foot symbols, version 3.0.2}
+  \large with n-notation, min-max cardinalities or crow's foot symbols, version 3.1.0}
 \author{Leunami52}
-\date{2026-11-07}
+\date{2026-12-05}
 
 \begin{document}
 \maketitle
@@ -85,6 +85,16 @@ optional position $(x,y)$ is a TikZ coordinate (in cm) and the
 \meta{label} is what is printed. Options are \texttt{key=value} pairs;
 options the package does not know are passed on to TikZ, so everything
 TikZ offers is still available.
+
+% =====================================================================
+\section{New in version 3.1}
+
+\begin{itemize}
+\item Associative entity types: \verb|\relationship[associative]|, a relationship type that other
+  relationship types can be linked to (section~\ref{sec:associative}).
+\item In attribute lists, a comma inside parentheses no longer ends the attribute:
+  \verb|price : decimal(8,2)| needs no braces (section~\ref{sec:types}).
+\end{itemize}
 
 % =====================================================================
 \section{New in version 3.0}
@@ -238,6 +248,8 @@ dependency=E & existence dependency: double border and a red
 dependency=Id & identification dependency, which includes existence dependency: double border
   and a red \textbf{Id} above the name. The weak entity's key is only unique together with its
   owner's, so it is underlined with dashes\\
+associative & an associative entity type: the diamond inside a rectangle; other relationship
+  types may be linked to it (section~\ref{sec:associative})\\
 color=\meta{colour} & background colour, as for entities\\
 \bottomrule
 \end{longtable}
@@ -432,7 +444,8 @@ creates an invisible junction to which several edges can be routed.
 
 The list is printed top to bottom. A leading \texttt{*} marks a key
 attribute (underlined). Put an attribute in braces if it contains a
-comma; any formatting is allowed.
+comma, unless the comma is inside parentheses (\verb|phone (home, work)|); any formatting is
+allowed.
 
 \begin{longtable}{@{}>{\ttfamily}p{3.6cm}p{12.2cm}@{}}
 \toprule
@@ -587,8 +600,8 @@ list the type follows a colon: \verb|*PID : integer|; an ellipse takes the
 option \texttt{type=}\meta{type}. Types are \emph{not} printed unless
 \texttt{show types} is set (as environment option, with \cs{ersetup} or
 with \cs{setup}). A colon that belongs to the name must be braced
-(\verb|ratio 1{:}2|), as must a type containing a comma
-(\verb|price : {decimal(8,2)}|).
+(\verb|ratio 1{:}2|). A comma inside parentheses belongs to its attribute
+(\verb|price : decimal(8,2)|); any other comma in a type needs braces.
 
 \begin{example}
 \begin{erdiagram}[show types]
@@ -697,6 +710,92 @@ text. It stays a diamond whatever \texttt{isa shape} says.
 \end{example}
 
 % =====================================================================
+\section{Associative entity types}\label{sec:associative}
+
+\begin{center}
+\verb|\relationship[associative,|\meta{options}\verb|]{|\meta{id}\verb|}(|\meta{x,y}\verb|){|\meta{label}\verb|}|
+\end{center}
+
+A relationship type relates entities; it can't itself take part in another relationship type. Sometimes
+it has to: employees \emph{work on} projects, and while working on a project an employee \emph{uses}
+machines. \emph{Uses} doesn't belong to the employee alone, nor to the project alone, but to one
+employee's work on one project. An \emph{associative entity type} (in German \emph{assoziativer
+Entitytyp}) is a relationship type that is at the same time an entity type, so that other relationship
+types can be linked to it. It is drawn as its diamond inside a rectangle:
+
+\begin{wideexample}
+\begin{erdiagram}
+  \entity{emp}(0,0){Employee}
+  \attributes[anchor=north]{emp}{*Emp no, Name}
+  \entity{proj}(8,0){Project}
+  \attributes[anchor=north]{proj}{*Proj no, Title}
+  \relationship[associative]{works}(4,0){works on}
+  \attributes[anchor=north east]{works}{Hours}
+  \link{emp}{works}{n}
+  \link{works}{proj}{n}
+  \relationship{uses}(4,-2.4){uses}
+  \entity{mach}(4,-4.6){Machine}
+  \attributes[anchor=west]{mach}{*Serial no}
+  \link{works}{uses}{n}
+  \link{uses}{mach}{n}
+\end{erdiagram}
+\end{wideexample}
+
+What a line means follows from what it joins:
+
+\begin{longtable}{@{}p{6.2cm}p{9.6cm}@{}}
+\toprule
+\textbf{A line from it to} & \textbf{means}\\\midrule
+an entity type & the entity type takes part in it (one of its \emph{participants}; at least two are
+  needed)\\
+a relationship type & it takes part in that relationship type, as an entity type would\\
+another associative entity type & not allowed: one can't take part in the other\\
+IS\_A, CAN\_BE or PART\_OF & not allowed\\
+\bottomrule
+\end{longtable}
+
+Cardinalities go on both kinds of line, as on any line that touches an entity type: on the lines to
+its participants they say what they say for any relationship type, on the lines to other relationship
+types how often one employee's work on one project takes part there. An associative entity type
+may have attributes, also key attributes (they join its key, as for relationship types). It can't be
+weak or carry a dependency (E/Id), and it can't be linked to a weak relationship type.
+\verb|\ersetup{associative gap=3pt}| leaves room between the diamond's corners and the rectangle; the
+rectangle is filled like an entity type (\texttt{entity fill}, or the \texttt{color} option), the
+diamond like a relationship type (\texttt{rel fill}).
+
+\paragraph{The same model without it.} An associative entity type adds no new meaning: a weak entity
+type that is identified by all its participants, through Id dependencies, says the same, and gives the
+same relational schema (section~\ref{sec:rm}). The associative entity type says it with one element
+instead of three, and shows that it is really a relationship:
+
+\begin{wideexample}
+\begin{erdiagram}
+  \entity{emp}(0,0){Employee}
+  \attributes[anchor=north]{emp}{*Emp no, Name}
+  \entity{proj}(8,0){Project}
+  \attributes[anchor=north]{proj}{*Proj no, Title}
+  \relationship[dependency=Id]{in}(2,-1.6){works in}
+  \relationship[dependency=Id]{on}(6,-1.6){on}
+  \entity[weak]{asg}(4,-3.2){Assignment}
+  \attributes[anchor=east]{asg}{Hours}
+  \link{emp}{in}{1}\link[double]{in}{asg}{n}
+  \link{proj}{on}{1}\link[double]{on}{asg}{n}
+  \relationship{uses}(4,-5.2){uses}
+  \entity{mach}(4,-7.2){Machine}
+  \attributes[anchor=west]{mach}{*Serial no}
+  \link{asg}{uses}{n}
+  \link{uses}{mach}{n}
+\end{erdiagram}
+\end{wideexample}
+
+\paragraph{Not the same: a ternary relationship type.} A single relationship type \emph{works on
+using} between Employee, Project and Machine looks shorter, but it means something else: work without a
+machine can't be recorded, and the hours are repeated for every machine used.
+
+\paragraph{Other names.} Some textbooks call this \emph{aggregation} (not to be confused with
+PART\_OF, section~\ref{sec:generalisation}); in UML it is an \emph{association class}.
+
+% =====================================================================
 \section{Notes, subdomains and the grid}
 
 \begin{center}
@@ -783,6 +882,13 @@ its own, with the owner's key and the value. A derived attribute isn't stored; w
 \texttt{formula}, a view in the SQL script computes it. A further candidate key becomes
 \texttt{UNIQUE}, where NULL stays allowed.
 
+An associative entity type (section~\ref{sec:associative}) always gets a relation of its own,
+whatever its cardinalities, because other relations refer to it. Its primary key is the one its
+relationship type would get with \texttt{rm=table}, together with its own key attributes. A
+relationship type linked to it treats it like an entity type: its foreign key consists of all the
+columns of that primary key. \texttt{rm=fold} and \texttt{rm=}\meta{entity id} aren't available on an
+associative entity type.
+
 A subtype with several supertypes refers to all of them, and takes its key from the first.
 A second supertype above the same root has the same key, so that column gets a second foreign
 key; with different roots, the other key becomes a further column that is \texttt{UNIQUE} and
@@ -853,7 +959,10 @@ end-of-diagram checks, with the environment option
 
 \begin{itemize}
 \item two entities linked directly, without a relationship in between;
-\item two relationships linked directly;
+\item two relationships linked directly, unless one of them is an associative entity type;
+\item two associative entity types linked directly, or one linked to PART\_OF or to a weak
+  relationship; an associative entity type that is weak, or that has fewer than two participating
+  entity types;
 \item a non-entity linked to an IS\_A, or an IS\_A whose supertype
   is not an entity;
 \item a cardinality on an edge that touches no entity;
@@ -889,6 +998,7 @@ rel line width & 0.6pt & \\
 rel font & \textbackslash itshape & \\
 rel minimum width / height & 2cm / 1.4cm & \\
 rel aspect & 1.6 & width/height of diamonds\\
+associative gap & 0pt & from the diamond's corners to the rectangle of an associative entity type\\
 dependency color / font & red!70!black / \textbackslash normalfont\textbackslash bfseries & the E / Id mark\\
 isa label / canbe label & IS\textbackslash\_A / CAN\textbackslash\_BE & \\
 partof label & PART\textbackslash\_OF & \\
@@ -933,7 +1043,7 @@ grid color / grid label color & gray!25 / gray!55 & \\
 \bottomrule
 \end{longtable}
 
-The TikZ styles \texttt{er entity}, \texttt{er relationship},
+The TikZ styles \texttt{er entity}, \texttt{er relationship}, \texttt{er associative},
 \texttt{er weak}, \texttt{er attribute}, \texttt{er attr label},
 \texttt{er card}, \texttt{er role}, \texttt{er constraint},
 \texttt{er edge}, \texttt{er arrow} and \texttt{er note} can be
@@ -945,8 +1055,9 @@ redefined or extended with \cs{tikzset} for deeper changes.
 The sample diagram of ERDTeX (\emph{File $\to$ Open Example}),
 drawn with the package. It uses most features at once: a weak entity type
 with its identifying relationship, generalisations of both kinds, PART\_OF,
-attributes of every kind with data types, a recursive and a three-way
-relationship (through a junction point), subdomain boxes and a note.
+attributes of every kind with data types, a recursive relationship, a three-way
+associative entity type (one of its lines through a junction point) that another relationship type takes
+part in, subdomain boxes and a note.
 
 The diagram is stored in the file \texttt{festival.erd} (listed below) and
 included like this:

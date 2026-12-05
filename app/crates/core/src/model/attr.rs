@@ -152,7 +152,7 @@ impl AttrItem {
         }
         if let Some((name, inner)) = split_composite(&label) {
             label = name;
-            item.parts = split_tex(&inner, ',')
+            item.parts = crate::texscan::split_items(&inner)
                 .iter()
                 .filter(|x| !strip(x).is_empty())
                 .map(|x| AttrItem::parse(x))

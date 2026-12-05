@@ -392,8 +392,17 @@ impl<'a> Transformer<'a> {
         out
     }
 
+    /// The sides of relationship `start`: its entity types, and the associative entity types a plain
+    /// relationship type is linked to (they take part in it as entity types).
     fn entity_sides(&self, start: &str) -> Vec<End> {
-        self.ends(start).into_iter().filter(|e| self.kind(&e.id) == Some("entity")).collect()
+        let plain = self.nodes.get(start).is_some_and(|n| n.is_plain_relationship());
+        self.ends(start)
+            .into_iter()
+            .filter(|e| {
+                self.kind(&e.id) == Some("entity")
+                    || plain && self.nodes.get(e.id.as_str()).is_some_and(|n| n.is_associative())
+            })
+            .collect()
     }
 
     /// Binary: make every side's `card` say how many of its entity one partner has.  A
@@ -1877,6 +1886,10 @@ impl<'a> Transformer<'a> {
         let lab = self.label(&r.id);
         if let (RelNaming::Entities, [a, b]) = (self.st.rel_naming, sides) {
             let name = |s: &End| match self.nodes.get(s.id.as_str()) {
+                Some(n) if n.is_associative() => match self.homes(&n.id).first() {
+                    Some(t) => self.table(*t).name.clone(),
+                    None => self.table_name(n),
+                },
                 Some(n) => self.table_name(n),
                 None => self.relation_ident(&self.label(&s.id)),
             };
@@ -1900,7 +1913,8 @@ impl<'a> Transformer<'a> {
         unique_sets: &[Vec<usize>],
         required: bool,
     ) -> TableId {
-        let comment = format!("relationship {} ({kind_text})", self.label(&r.id));
+        let what = if r.is_associative() { "associative entity type" } else { "relationship" };
+        let comment = format!("{what} {} ({kind_text})", self.label(&r.id));
         let rel = self.add_table(Relation::new(
             self.rel_table_name(r, sides),
             RelationKind::Relationship,
@@ -1962,11 +1976,19 @@ impl<'a> Transformer<'a> {
             }
         }
         self.relations.push(rel);
+        if r.is_associative() {
+            // where the relationship types that take part in it find its key
+            self.home.insert(r.id.clone(), vec![rel]);
+        }
         rel
     }
 
     fn phase_relationships(&mut self) {
-        for r in self.rels.clone() {
+        // associative entity types first: the relationship types that take part in them refer to their
+        // relations, as to an entity type's
+        let mut rels = self.rels.clone();
+        rels.sort_by_key(|r| !r.is_associative());
+        for r in rels {
             let mut sides = self.entity_sides(&r.id);
             if self.done_rels.contains(&r.id) {
                 // identifying relationship of a weak entity
@@ -2084,9 +2106,23 @@ impl<'a> Transformer<'a> {
             involved,
             rule: "",
         };
-        let forced = self.has_key_attributes(&r.id); // key attributes: always an own relation
+        // key attributes, or an associative entity type: always an own relation
+        let associative = r.is_associative();
+        let forced = associative || self.has_key_attributes(&r.id);
+        if associative && !rm.is_empty() && rm != "table" {
+            let msg = format!(
+                "'{lab}' is an associative entity type, so it always gets a relation of its own; rm={rm} is ignored"
+            );
+            self.issue(Severity::Warning, msg, Some(&r.id));
+        }
         let own_because_of_keys = |t: &mut Self| {
-            t.add_note(format!("'{lab}' has key attributes, so it always gets an own relation."))
+            t.add_note(if associative {
+                format!(
+                    "'{lab}' is an associative entity type, so it always gets an own relation: other relations refer to it."
+                )
+            } else {
+                format!("'{lab}' has key attributes, so it always gets an own relation.")
+            })
         };
         let side = |i: usize| {
             sides.get(i).cloned().unwrap_or(End {
@@ -2192,6 +2228,9 @@ impl<'a> Transformer<'a> {
             }
             if singles.is_empty() {
                 // n:n
+                if associative {
+                    own_because_of_keys(self);
+                }
                 self.make_table(r, sides, &[0, 1], "complex-complex", &[], false);
                 self.note_bounds(r, sides, None);
                 return;
@@ -2335,6 +2374,9 @@ impl<'a> Transformer<'a> {
         let kind_text = format!("{}-ary {cards}", sides.len());
         if singles.len() < 2 {
             // none or one single side: only one candidate key
+            if associative {
+                own_because_of_keys(self);
+            }
             let key: Vec<usize> =
                 if complexes.is_empty() { (0..sides.len()).collect() } else { complexes.clone() };
             self.make_table(r, sides, &key, &kind_text, &[], false);
@@ -2474,7 +2516,7 @@ impl<'a> Transformer<'a> {
         let tokens: Vec<String> = (0..sides.len()).map(|i| Self::side_token(sides, i)).collect();
         let token = |i: usize| tokens.get(i).cloned().unwrap_or_default();
         let chosen = self.opt_stripped(r, "rm key");
-        let forced = self.has_key_attributes(&r.id);
+        let forced = r.is_associative() || self.has_key_attributes(&r.id);
         let label_of = |t: &Self, i: usize| sides.get(i).map(|s| t.label(&s.id)).unwrap_or_default();
         let mut opts = Vec::new();
         let mut actions: Vec<(&str, usize)> = Vec::new();

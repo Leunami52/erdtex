@@ -11,6 +11,7 @@
 //! * `fix.<n>`: the n-th problem's fix
 //! * the rest name what they do (`label`, `id`, `kind`, `card`, `routing`, ...)
 
+use crate::associative;
 use crate::cardinality::{
     self, Card, MIN_MAX, N_CHOICES, N_NOTATION, UNKNOWN_MIN, apply_changes, diagram_notation, label_notation,
     meaning, notation_name, parse_card, plan_diagram, plan_relationship, relationship_notation,
@@ -94,6 +95,7 @@ fn covered(group: &str) -> &'static [&'static str] {
         "node" => &[
             "weak",
             "dependency",
+            "associative",
             "color",
             "colour",
             "key",
@@ -621,6 +623,7 @@ fn type_name(kind: Kind, command: &str, opts: &Options) -> String {
     match (kind, command) {
         (Kind::Er, "entity") if weak => "Weak entity type",
         (Kind::Er, "entity") => "Entity type",
+        (Kind::Er, "relationship") if opts.is_on("associative") => "Associative entity type",
         (Kind::Er, "relationship") if weak => "Weak relationship type",
         (Kind::Er, "relationship") => "Relationship type",
         (Kind::Er, "attribute") => "Attribute (Chen)",
@@ -837,25 +840,38 @@ fn node_form(ed: &mut Editor, _key: ElementKey, el: &Element, f: &mut Form) {
     let er = doc.kind == Kind::Er;
     if er && n.command == "entity" {
         f.check("weak", "Weak entity type", n.opts.is_on("weak"));
+        if n.opts.is_on("weak") && associative::associative_refusal(&doc, &n.id).is_none() {
+            f.button(
+                "convert-associative",
+                "",
+                "Convert to associative entity type",
+                "Its owners become its participants and the Id dependencies go: the same relations, with one element",
+            );
+        }
     }
     if er && n.command == "relationship" {
         let cur = match n.opts.get("dependency") {
+            _ if n.is_associative() => "associative",
             Some("E") => "E",
             Some("Id") => "Id",
             _ if n.opts.is_on("weak") => "weak",
             _ => "",
         };
-        f.combo("kind", "Kind", &["", "weak", "E", "Id"], cur);
+        f.combo("kind", "Kind", &["", "weak", "E", "Id", "associative"], cur);
         for v in ["weak", "E", "Id"] {
             f.item_tip(v, explain_dependency(&doc, &n.id, v));
         }
+        f.item_tip("associative", ASSOCIATIVE_TIP.to_string());
         f.texts(&[
             ("", "normal"),
             ("weak", "weak (double border)"),
             ("E", "existence dependency (E)"),
             ("Id", "identification dependency (Id)"),
+            ("associative", "associative entity type"),
         ]);
-        if !cur.is_empty() {
+        if n.is_associative() {
+            associative_rows(&doc, &n.id, f);
+        } else if !cur.is_empty() {
             f.text("", explain_dependency(&doc, &n.id, cur));
             dependent_row(&doc, &n.id, f);
         }
@@ -923,6 +939,30 @@ fn node_form(ed: &mut Editor, _key: ElementKey, el: &Element, f: &mut Form) {
         f.button("add-tree", "", "Add attribute list", "");
     }
     extra_row(f, el, "node");
+}
+
+const ASSOCIATIVE_TIP: &str = "A relationship type that is also an entity type: other relationship types can take part in it. \
+     Drawn as its diamond inside a rectangle; it gets a relation of its own.";
+
+/// An associative entity type: its participants, the relationship types that take part in it, and
+/// the conversion to the equivalent weak entity type.
+fn associative_rows(doc: &Document, id: &str, f: &mut Form) {
+    let names = |ids: Vec<String>| {
+        let v: Vec<String> = ids.iter().map(|i| label_of(doc, i)).collect();
+        if v.is_empty() { "(none)".to_string() } else { v.join(", ") }
+    };
+    let parts: Vec<String> = cardinality::relationship_sides(doc, id).into_iter().map(|s| s.entity).collect();
+    f.text("Participants", names(parts));
+    f.text("Taken part in by", names(cardinality::associative_uses(doc, id)));
+    match associative::weak_form_refusal(doc, id) {
+        None => f.button(
+            "convert-weak",
+            "",
+            "Convert to weak entity type",
+            "A weak entity type identified by its participants through Id dependencies: the same relations",
+        ),
+        Some(why) => f.text("", format!("Can't be converted to a weak entity type: {why}")),
+    }
 }
 
 /// A weak relationship between two weak entities: which one depends on the other?
@@ -1386,6 +1426,34 @@ pub fn set(ed: &mut Editor, id: &str, value: &str, confirmed: bool) -> Outcome {
         return Outcome::Done;
     }
     match id {
+        "convert-weak" | "convert-associative" => {
+            let ident = el.id().unwrap_or("").to_string();
+            let refusal = if id == "convert-weak" {
+                associative::weak_form_refusal(ed.doc(), &ident)
+            } else {
+                associative::associative_refusal(ed.doc(), &ident)
+            };
+            if let Some(why) = refusal {
+                return Outcome::Refused(why);
+            }
+            let mut result = Ok(());
+            let label = if id == "convert-weak" {
+                "Convert to weak entity type"
+            } else {
+                "Convert to associative entity type"
+            };
+            ed.apply(label, |ed| {
+                let doc = ed.session_mut().doc_mut();
+                result = if id == "convert-weak" {
+                    associative::to_weak_form(doc, &ident)
+                } else {
+                    associative::from_weak_form(doc, &ident)
+                };
+            });
+            if let Err(why) = result {
+                return Outcome::Refused(why);
+            }
+        }
         "note-anchor" => {
             set_opt(ed, key, "anchor", if value == "center" { "" } else { value }, "Change option")
         }
@@ -1719,13 +1787,22 @@ fn set_kind(ed: &mut Editor, key: ElementKey, el: &Element, value: &str) -> Outc
         return Outcome::Done;
     }
     let ident = el.id().unwrap_or("").to_string();
+    let was = matches!(&el.body, Body::Node(n) if n.is_associative());
+    if was
+        && value != "associative"
+        && let Some(why) = associative::leave_refusal(ed.doc(), &ident)
+    {
+        return Outcome::Refused(why);
+    }
     ed.apply("Change relationship type", |ed| {
         if let Some(o) = ed.session_mut().doc_mut().get_mut(key).and_then(|e| opts_mut(&mut e.body)) {
             o.remove("weak");
             o.remove("dependency");
+            o.remove("associative");
             match value {
                 "weak" => o.set("weak", None),
                 "E" | "Id" => o.set("dependency", Some(value)),
+                "associative" => o.set("associative", None),
                 _ => {}
             }
         }

@@ -20,6 +20,7 @@ const ELEMENTS: &[&str] = &[
     "weak entity type",
     "relationship type",
     "weak relationship type",
+    "associative entity type",
     "attribute",
     "attribute list",
     "Chen attribute",

@@ -28,7 +28,9 @@
 % (default unit: cm).  [..] = optional key/value options.
 %
 %   \entity[opts]{id}(x,y){Label}           entity type (rectangle)
-%   \relationship[opts]{id}(x,y){Label}     relationship type (diamond)
+%   \relationship[opts]{id}(x,y){Label}     relationship type (diamond); with the
+%                                           option associative: associative entity
+%                                           type (diamond in a rectangle)
 %   \isa[opts]{id}(x,y){supertype}{cd}      generalisation (IS_A) + arrow
 %   \canbe[opts]{id}(x,y){supertype}{cd}    specialisation (CAN_BE) + arrow
 %   \partof[opts]{id}(x,y)                  aggregation (PART_OF diamond)
@@ -47,7 +49,7 @@
 % See erdiagram-manual.pdf for the full documentation.
 
 \NeedsTeXFormat{LaTeX2e}[2020/10/01]
-\ProvidesPackage{erdiagram}[2026/11/07 v3.0.2 ER diagrams]
+\ProvidesPackage{erdiagram}[2026/12/05 v3.1.0 ER diagrams]
 
 \RequirePackage{tikz}
 \usetikzlibrary{calc,positioning,shapes.geometric,arrows.meta,backgrounds,patterns}
@@ -76,6 +78,7 @@
   rel minimum width/.initial     = 2cm,
   rel minimum height/.initial    = 1.4cm,
   rel aspect/.initial            = 1.6,
+  associative gap/.initial       = 0pt,   % diamond -> rectangle of an associative entity type
   dependency color/.initial      = red!70!black,  % the "E" / "Id" mark
   dependency font/.initial       = \normalfont\bfseries,
   isa label/.initial             = \er@lang{IS\_A}{IST\_EIN*E},
@@ -173,6 +176,11 @@
     minimum width=\er@val{rel minimum width},
     minimum height=\er@val{rel minimum height},
     aspect=\er@val{rel aspect}},
+  % an associative entity type: the relationship's diamond inside a rectangle that
+  % is filled like an entity type; the rectangle is the node's border
+  er associative/.style={
+    shape=er associative,
+    fill=\er@val{entity fill}},
   er isa/.code={\er@ifeq{\er@val{isa shape}}{hexagon}%
     {\pgfkeysalso{er relationship, shape=er hexagon,
        minimum width=\er@val{isa minimum width},
@@ -317,6 +325,8 @@
   .unknown/.code   = {\er@forward{#1}},
   weak/.code       = {\er@ifeq{#1}{false}{}{\er@addtikz{er weak}\def\er@weak{1}}},
   weak/.default    = true,
+  associative/.code= {\er@ifeq{#1}{false}{}{\er@addtikz{er associative}\def\er@assoc{1}}},
+  associative/.default = true,
   dependency/.code = {\def\er@dep{#1}\er@addtikz{er weak}\def\er@weak{1}},
   color/.code      = {\er@tint{#1}\er@addtikzx{fill=\er@tinted}},
   colour/.forward to = /er/node/color,
@@ -341,7 +351,7 @@
   sub card/.store in       = \er@subcard,
 }
 \def\er@resetnode{%
-  \er@tikz{}\let\er@dep\@empty\let\er@weak\@empty
+  \er@tikz{}\let\er@dep\@empty\let\er@weak\@empty\let\er@assoc\@empty
   \let\er@akey\@empty\def\er@astyle{er attribute}\let\er@aof\@empty
   \let\er@atype\@empty
   \edef\er@cpos{\er@val{constraint pos}}%
@@ -358,17 +368,22 @@
   \IfNoValueTF{#5}%
     {\node[#2, er@user] (#4) {\er@label};}%
     {\node[#2, er@user] (#4) at (#5) {\er@label};}%
-  \er@settype{#4}{#1}%
+  \er@ifempty{\er@assoc}{\def\er@ntype{#1}}{\def\er@ntype{associative}}%
+  \er@settype{#4}{\er@ntype}%
   \er@ifempty{\er@weak}{}{\er@setflag{weak@#4}%
-    \expandafter\xdef\csname\er@reg{rdep@#4}\endcsname{\er@dep}}%
-  \er@remember{#1}{#4}}
+    \expandafter\xdef\csname\er@reg{rdep@#4}\endcsname{\er@dep}%
+    \er@ifempty{\er@assoc}{}{%
+      \er@rule{the associative entity type `#4' is weak or has a dependency (E/Id);
+        it can't be}}}%
+  \er@remember{\er@ntype}{#4}}
 
 \NewDocumentCommand\er@cmd@entity{O{} m d() m}{%
   \er@node{entity}{er entity}{#1}{#2}{#3}{#4}}
 \NewDocumentCommand\er@cmd@relationship{O{} m d() m}{%
   \er@node{relationship}{er relationship}{#1}{#2}{#3}{#4}}
 \NewDocumentCommand\er@cmd@partof{O{} m d()}{%
-  \er@node{relationship}{er relationship}{#1}{#2}{#3}{\er@val{partof label}}}
+  \er@node{relationship}{er relationship}{#1}{#2}{#3}{\er@val{partof label}}%
+  \er@setflag{partof@#2}}
 \NewDocumentCommand\er@cmd@point{m d()}{%
   \IfNoValueTF{#2}{\PackageError{erdiagram}{\string\point\space needs a
     position: \string\point{#1}(x,y)}{}}{\coordinate (#1) at (#2);}%
@@ -456,6 +471,86 @@
     \pgfpathlineto{\pgfqpoint{\dimexpr\pgf@xc-\pgf@xa+\pgf@xb}{\dimexpr\pgf@yc-\pgf@ya}}%
     \pgfpathlineto{\pgfqpoint{\dimexpr\pgf@xc+\pgf@xa-\pgf@xb}{\dimexpr\pgf@yc-\pgf@ya}}%
     \pgfpathclose}%
+}
+% --- the shape of an associative entity type ------------------------------
+%  The diamond of a relationship type (computed as PGF's diamond does) inside a
+%  rectangle, `associative gap' away from its corners.  The rectangle is the border:
+%  lines end there, and it is filled like an entity type (the node's fill); the
+%  diamond is filled and drawn as a relationship type.  (desktop app: geometry.rs)
+\def\er@ascalc{% -> \pgf@x, \pgf@y: half the diamond's size, without the outer sep
+  \pgf@xa=.5\wd\pgfnodeparttextbox
+  \pgfmathsetlength\pgf@xc{\pgfkeysvalueof{/pgf/inner xsep}}%
+  \advance\pgf@xa by\pgf@xc
+  \pgf@ya=.5\ht\pgfnodeparttextbox
+  \advance\pgf@ya by.5\dp\pgfnodeparttextbox
+  \pgfmathsetlength\pgf@yc{\pgfkeysvalueof{/pgf/inner ysep}}%
+  \advance\pgf@ya by\pgf@yc
+  \pgf@x=\pgf@xa \advance\pgf@x by\pgfshapeaspect\pgf@ya
+  \pgf@y=\pgfshapeaspectinverse\pgf@xa \advance\pgf@y by\pgf@ya
+  \pgfmathsetlength\pgf@xb{\pgfkeysvalueof{/pgf/minimum width}}%
+  \pgf@xb=.5\pgf@xb \ifdim\pgf@x<\pgf@xb \pgf@x=\pgf@xb \fi
+  \pgfmathsetlength\pgf@yb{\pgfkeysvalueof{/pgf/minimum height}}%
+  \pgf@yb=.5\pgf@yb \ifdim\pgf@y<\pgf@yb \pgf@y=\pgf@yb \fi}
+\pgfdeclareshape{er associative}{%
+  % half the diamond's size, with the outer sep (as PGF's diamond)
+  \savedanchor\er@asdiamond{\er@ascalc
+    \pgfmathsetlength\pgf@xa{\pgfkeysvalueof{/pgf/outer xsep}}\advance\pgf@x by\pgf@xa
+    \pgfmathsetlength\pgf@ya{\pgfkeysvalueof{/pgf/outer ysep}}\advance\pgf@y by\pgf@ya}%
+  % the rectangle's corner, with the outer sep (as PGF's rectangle)
+  \savedanchor\er@ascorner{\er@ascalc
+    \pgfmathsetlength\pgf@xa{\er@val{associative gap}}%
+    \advance\pgf@x by\pgf@xa \advance\pgf@y by\pgf@xa
+    \pgfmathsetlength\pgf@xa{\pgfkeysvalueof{/pgf/outer xsep}}\advance\pgf@x by\pgf@xa
+    \pgfmathsetlength\pgf@ya{\pgfkeysvalueof{/pgf/outer ysep}}\advance\pgf@y by\pgf@ya}%
+  \savedanchor\er@astext{%
+    \pgf@x=-.5\wd\pgfnodeparttextbox
+    \pgf@y=-.5\ht\pgfnodeparttextbox \advance\pgf@y by.5\dp\pgfnodeparttextbox}%
+  \savedmacro\er@asouter{\edef\er@asouter{%
+    {\pgfkeysvalueof{/pgf/outer xsep}}{\pgfkeysvalueof{/pgf/outer ysep}}}}%
+  \anchor{text}{\er@astext}%
+  \anchor{center}{\pgfpointorigin}%
+  \anchor{mid}{\pgf@process{\er@astext}\pgf@x=0pt
+    \pgfmathsetlength\pgf@ya{.5ex}\advance\pgf@y by\pgf@ya}%
+  \anchor{base}{\pgf@process{\er@astext}\pgf@x=0pt}%
+  \anchor{north}{\pgf@process{\er@ascorner}\pgf@x=0pt}%
+  \anchor{south}{\pgf@process{\er@ascorner}\pgf@x=0pt\pgf@y=-\pgf@y}%
+  \anchor{east}{\pgf@process{\er@ascorner}\pgf@y=0pt}%
+  \anchor{west}{\pgf@process{\er@ascorner}\pgf@x=-\pgf@x\pgf@y=0pt}%
+  \anchor{north east}{\pgf@process{\er@ascorner}}%
+  \anchor{north west}{\pgf@process{\er@ascorner}\pgf@x=-\pgf@x}%
+  \anchor{south east}{\pgf@process{\er@ascorner}\pgf@y=-\pgf@y}%
+  \anchor{south west}{\pgf@process{\er@ascorner}\pgf@x=-\pgf@x\pgf@y=-\pgf@y}%
+  \anchorborder{%
+    \edef\er@tmpx{\the\pgf@x}\edef\er@tmpy{\the\pgf@y}%
+    \pgf@process{\er@ascorner}%
+    \edef\er@tmp{\noexpand\pgfpointborderrectangle
+      {\noexpand\pgfqpoint{\er@tmpx}{\er@tmpy}}{\noexpand\pgfqpoint{\the\pgf@x}{\the\pgf@y}}}%
+    \er@tmp}%
+  \backgroundpath{%
+    \pgf@process{\er@ascorner}%
+    \pgfmathsetlength\pgf@xa{\pgfkeysvalueof{/pgf/outer xsep}}\advance\pgf@x by-\pgf@xa
+    \pgfmathsetlength\pgf@ya{\pgfkeysvalueof{/pgf/outer ysep}}\advance\pgf@y by-\pgf@ya
+    \edef\er@tmpx{\the\pgf@x}\edef\er@tmpy{\the\pgf@y}%
+    \pgfpathrectanglecorners{\pgfqpoint{-\er@tmpx}{-\er@tmpy}}{\pgfqpoint{\er@tmpx}{\er@tmpy}}}%
+  \beforebackgroundpath{%
+    \pgfscope
+      \pgf@process{\er@asdiamond}%
+      \pgf@xc=\pgf@x \pgf@yc=\pgf@y
+      \pgfmathsetlength{\pgf@xa}{\pgfkeysvalueof{/pgf/outer xsep}}%
+      \pgfmathsetlength{\pgf@ya}{\pgfkeysvalueof{/pgf/outer ysep}}%
+      \advance\pgf@xc by-1.414213\pgf@xa
+      \advance\pgf@yc by-1.414213\pgf@ya
+      \pgfsetlinewidth{\pgflinewidth}%
+      \pgfsetdash{}{0pt}%
+      \pgfpathmoveto{\pgfqpoint{\pgf@xc}{0pt}}%
+      \pgfpathlineto{\pgfqpoint{0pt}{\pgf@yc}}%
+      \pgfpathlineto{\pgfqpoint{-\pgf@xc}{0pt}}%
+      \pgfpathlineto{\pgfqpoint{0pt}{-\pgf@yc}}%
+      \pgfpathclose
+      \pgfsetstrokecolor{\er@val{rel draw}}%
+      \er@ifeq{\er@val{rel fill}}{none}{\pgfusepath{stroke}}%
+        {\pgfsetfillcolor{\er@val{rel fill}}\pgfusepath{fill,stroke}}%
+    \endpgfscope}%
 }
 % \er@hexat{sx}{corner}{sy}: sx,sy = -1,0,1; corner=1: the end of the flat side
 \def\er@hexat#1#2#3{%
@@ -963,6 +1058,7 @@
   \def\er@cardtext{#4}%
   \er@splitid{#2}\let\er@aid\er@id \er@gettype\er@aid\let\er@at\er@type
   \er@splitid{#3}\let\er@bid\er@id \er@gettype\er@bid\let\er@bt\er@type
+  \er@roles
   \er@notedep\er@aid\er@bid \er@notedep\er@bid\er@aid
   \er@noteowner\er@aid\er@at\er@bid\er@bt \er@noteowner\er@bid\er@bt\er@aid\er@at
   % the cardinality belongs to the entity end of the edge
@@ -1031,14 +1127,53 @@
   \end{scope}}
 \def\er@crowfoot{\draw[er crow] (0pt,\er@cw pt) -- (\er@cl pt,0pt) -- (0pt,-\er@cw pt);}
 
+% --- what an associative entity type is at a line ----------------------------
+%  It is an entity type at a line to a relationship type (not PART_OF): it takes part
+%  in that relationship type.  Everywhere else, at a line to one of its participants
+%  above all, it is a relationship type.  \er@rat, \er@rbt keep the types as declared.
+\def\er@roles{%
+  \let\er@rat\er@at \let\er@rbt\er@bt
+  \er@ifeq{\er@rat}{associative}{\er@asrole\er@bid\er@rbt
+    {\def\er@at{entity}}{\def\er@at{relationship}}}{}%
+  \er@ifeq{\er@rbt}{associative}{\er@asrole\er@aid\er@rat
+    {\def\er@bt{entity}}{\def\er@bt{relationship}}}{}}
+% \er@asrole{other id}{other type}{entity}{relationship}
+\def\er@asrole#1#2{\er@ifeq{#2}{relationship}%
+  {\er@ifflag{partof@#1}{\@secondoftwo}{\@firstoftwo}}{\@secondoftwo}}
+
 % --- ER rules for a single edge -----------------------------------------
 \def\er@isrel#1{\er@ifeq{#1}{relationship}{\@firstoftwo}{\@secondoftwo}}
 \def\er@checklink{%
   \er@ifeq{\er@at}{entity}{\er@ifeq{\er@bt}{entity}{%
     \er@rule{entities `\er@aid' and `\er@bid' are linked directly
       (a relationship is needed in between)}}{}}{}%
+  \def\er@generic{1}%
+  \er@ifeq{\er@rat}{associative}{\er@ifeq{\er@rbt}{associative}{\let\er@generic\@empty
+    \er@rule{the associative entity types `\er@aid' and `\er@bid' are linked directly;
+      one can't take part in the other}}{}}{}%
+  \er@ifeq{\er@rat}{associative}{\er@ifflag{partof@\er@bid}{\let\er@generic\@empty
+    \er@rule{the associative entity type `\er@aid' can't take part in the
+      aggregation (PART_OF) `\er@bid'}}{}}{}%
+  \er@ifeq{\er@rbt}{associative}{\er@ifflag{partof@\er@aid}{\let\er@generic\@empty
+    \er@rule{the associative entity type `\er@bid' can't take part in the
+      aggregation (PART_OF) `\er@aid'}}{}}{}%
+  \ifx\er@generic\@empty\else
   \er@isrel{\er@at}{\er@isrel{\er@bt}{%
-    \er@rule{relationships `\er@aid' and `\er@bid' are linked directly}}{}}{}%
+    \er@rule{relationships `\er@aid' and `\er@bid' are linked directly (to relate a
+      relationship to something else, make it an associative entity type:
+      \string\relationship[associative])}}{}}{}%
+  \fi
+  % an associative entity type takes part in a weak relationship: it would own a weak
+  % entity type
+  \er@ifeq{\er@rat}{associative}{\er@ifeq{\er@at}{entity}{\er@ifflag{weak@\er@bid}{%
+    \er@rule{the associative entity type `\er@aid' can't be linked to the weak
+      relationship `\er@bid'}}{}}{}}{}%
+  \er@ifeq{\er@rbt}{associative}{\er@ifeq{\er@bt}{entity}{\er@ifflag{weak@\er@aid}{%
+    \er@rule{the associative entity type `\er@bid' can't be linked to the weak
+      relationship `\er@aid'}}{}}{}}{}%
+  % its participants
+  \er@ifeq{\er@rat}{associative}{\er@ifeq{\er@rbt}{entity}{\er@incr{parts@\er@aid}}{}}{}%
+  \er@ifeq{\er@rbt}{associative}{\er@ifeq{\er@rat}{entity}{\er@incr{parts@\er@bid}}{}}{}%
   \er@ifeq{\er@at}{isa}{\er@ifeq{\er@bt}{entity}{}{\er@ifeq{\er@bt}{unknown}{}{%
     \er@rule{only entities may be linked to the generalisation `\er@aid'}}}}{}%
   \er@ifeq{\er@bt}{isa}{\er@ifeq{\er@at}{entity}{}{\er@ifeq{\er@at}{unknown}{}{%
@@ -1062,10 +1197,14 @@
 % --- checks when the diagram is complete --------------------------------
 \def\er@finalchecks{%
   \er@forlist{relationship}\er@check@rel
+  \er@forlist{associative}\er@check@assoc
   \er@forlist{isa}\er@check@isa
   \er@forlist{entity}\er@check@weak}
 \def\er@check@rel#1{\ifnum\er@count{links@#1}<2
   \er@rule{relationship `#1' is connected to fewer than two nodes}\fi}
+\def\er@check@assoc#1{\ifnum\er@count{parts@#1}<2
+  \er@rule{the associative entity type `#1' has fewer than two participating entity
+    types}\fi}
 \def\er@check@isa#1{\ifnum\er@count{links@#1}<1
   \er@rule{generalisation `#1' has no subtype linked to it}\fi}
 \def\er@check@weak#1{\er@ifflag{weak@#1}{\er@ifflag{hasdep@#1}{}{%
@@ -1207,8 +1346,42 @@
   }
 \cs_new_protected:Npn \er@attrlist #1 #2
   {
-    \clist_map_inline:nn {#1}
+    \er@splititems {#1}
+    \seq_map_inline:Nn \l__er_merged_seq
       { \tl_if_blank:nF {##1} { \er@attritem {##1} {#2} } }
+  }
+% The items of a list: split at the commas outside braces (as a clist), then joined again
+% with "," while a parenthesis is open, so that numeric(8,2) or phone (home, work) stay one
+% item.  (desktop app: texscan::split_items)
+\seq_new:N \l__er_pieces_seq
+\seq_new:N \l__er_merged_seq
+\tl_new:N \l__er_acc_tl
+\bool_new:N \l__er_accon_bool
+\int_new:N \l__er_depth_int
+\int_new:N \l__er_open_int
+\int_new:N \l__er_close_int
+\cs_new_protected:Npn \er@splititems #1
+  {
+    \seq_set_split:Nnn \l__er_pieces_seq { , } {#1}
+    \seq_clear:N \l__er_merged_seq
+    \bool_set_false:N \l__er_accon_bool
+    \int_zero:N \l__er_depth_int
+    \seq_map_inline:Nn \l__er_pieces_seq
+      {
+        \bool_if:NTF \l__er_accon_bool
+          { \tl_put_right:Nn \l__er_acc_tl { , ##1 } }
+          { \tl_set:Nn \l__er_acc_tl {##1} \bool_set_true:N \l__er_accon_bool }
+        \regex_count:nnN { \( } {##1} \l__er_open_int
+        \regex_count:nnN { \) } {##1} \l__er_close_int
+        \int_add:Nn \l__er_depth_int { \l__er_open_int - \l__er_close_int }
+        \int_compare:nNnF { \l__er_depth_int } > { 0 }
+          {
+            \seq_put_right:NV \l__er_merged_seq \l__er_acc_tl
+            \bool_set_false:N \l__er_accon_bool
+            \int_zero:N \l__er_depth_int
+          }
+      }
+    \bool_if:NT \l__er_accon_bool { \seq_put_right:NV \l__er_merged_seq \l__er_acc_tl }
   }
 % #1: the item, #2: the row of the composite attribute it belongs to (0: none).
 % Everything is stored by row; the parts come last because they overwrite

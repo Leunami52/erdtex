@@ -30,8 +30,8 @@
 \entity[weak]{edition}(12,7.5){Edition}
 \attributes[anchor=north]{edition}{*Year : integer, Motto}
 \link{festival}{held}{1}\link[double]{held}{edition}{n}
-\relationship{performs}(10.5,3.25){performs}
-\attributes[anchor=east]{performs}{Start : time}
+\relationship[associative]{performs}(10.5,3.25){performs}
+\attributes[anchor=west]{performs}{Start : time}
 \link{band}{performs}{cn}\link{edition}{performs}{n}
 % --- the grounds ----------------------------------------------------------
 \entity{venue}(4,-4.75){Venue}
@@ -42,4 +42,9 @@
 \link{venue}{part}{1}\link{part}{stage}{n}
 \point{p}(12,1.25)
 \link{stage}{p}{cn}\link{p}{performs}
+\relationship{needs}(15.5,3.25){needs}
+\attributes[anchor=north]{needs}{Quantity : integer}
+\entity{equipment}(15.5,0.25){Equipment}
+\attributes[anchor=east]{equipment}{*Item ID : integer, Name}
+\link{performs}{needs}{n}\link{needs}{equipment}{n}
 \note[anchor=west](-10.5,-3){A sample diagram: Help → Rule Books (Shift+F1) explains each part.}

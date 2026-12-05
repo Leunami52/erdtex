@@ -379,6 +379,62 @@ def all_attributes(u: Panels):
     u.keys("Escape")
 
 
+WORKS = r"""\entity{emp}(0,0){Employee}
+\attributes[anchor=north]{emp}{*Emp no}
+\entity{proj}(8,0){Project}
+\attributes[anchor=north]{proj}{*Proj no}
+\relationship[associative]{works}(4,0){works on}
+\link{emp}{works}{n}
+\link{works}{proj}{n}
+\relationship{uses}(4,-3){uses}
+\entity{mach}(4,-6){Machine}
+\attributes[anchor=west]{mach}{*Serial no}
+\link{uses}{mach}{n}
+"""
+
+
+def associative(u: Panels):
+    """Associative entity types: the tool and its key, the lines, the Element pane, the conversions,
+    ER-6's fix."""
+    u.load("")
+    u.keys("Control", "Shift", "8")
+    check(u.state()["tool"] == "associative entity", f"Ctrl+Shift+8 chooses the tool ({u.state()['tool']})")
+    u.click(4, 0)
+    u.keys("Escape")
+    check(r"\relationship[associative]{relates}(4,0){relates}" in u.text(), "a click places an associative entity type")
+    u.load(WORKS)
+    u.tool("link")
+    u.drag((4, 0), (4, -3))
+    check(r"\link{works}{uses}" in u.text(), "a relationship type can be linked to it")
+    u.keys("Escape")
+    u.click(4, 0)
+    p = u.panel()
+    check(p["title"] == "Associative entity type", f"its title in the Element pane ({p['title']!r})")
+    u.choose("kind", "")
+    st = u.state()
+    check(r"\relationship[associative]{works}" in u.text() and "takes part in" in (st["status"] + str(st["question"])),
+          f"it can't become a relationship type while 'uses' takes part in it ({st['status']!r}, {st['question']!r})")
+    if st["question"]:
+        u.d.call("window.__erdtex.answer('OK')")
+    u.press_css("[data-row=convert-weak] button")
+    t = u.text()
+    check(r"\entity[weak]{works}" in t and t.count("dependency=Id") == 2, "converted to the weak form, one step")
+    u.click(4, 0)
+    check(u.panel()["title"] == "Weak entity type", "now a weak entity type")
+    u.press_css("[data-row=convert-associative] button")
+    check(r"\relationship[associative]{works}" in u.text() and "dependency=Id" not in u.text(), "and back")
+    u.keys("Control", "z")
+    u.keys("Control", "z")
+    check(r"\relationship[associative]{works}" in u.text() and r"\link{works}{uses}" in u.text(), "Ctrl+Z takes both back")
+    # two relationship types linked by hand: the problem offers to make one associative
+    u.load(WORKS.replace("[associative]", "") + "\\link{works}{uses}\n")
+    u.click(4, -1.5)                                   # on the line between them
+    rows = [r["id"] for r in u.panel()["rows"]]
+    check("fix.0" in rows, f"the line shows its problem ({rows})")
+    u.press_css("[data-row='fix.0'] button")
+    check(r"\relationship[associative]{works}" in u.text(), "its fix makes 'works on' associative")
+
+
 def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix="erdtex-panels-"))
     d = Driver(APP, {"ERDTEX_CONFIG_DIR": str(tmp), "ERDTEX_PRIVATE_CLIPBOARD": "1"})
@@ -386,7 +442,7 @@ def main() -> int:
     t0 = time.time()
     try:
         d.frames(3)
-        for part in (after_placing, typing, elsewhere, attribute_lists, element_fields, label_field, problems_panel, add_list_key, all_attributes):
+        for part in (after_placing, typing, elsewhere, attribute_lists, element_fields, label_field, problems_panel, add_list_key, all_attributes, associative):
             print(f"-- {part.__name__}")
             part(u)
     finally:

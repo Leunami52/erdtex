@@ -137,8 +137,16 @@ impl Layout<'_> {
         );
         let lay = self.text_box(if pre != "aggr" { &label } else { "" }, &fmt);
         let (tw, th) = (lay.width, lay.height + lay.depth);
+        // an associative entity type: the rectangle filled like an entity type, the diamond inside
+        // as a relationship type (`er associative`)
+        let associative = er && k == "relationship" && opts.is_on("associative");
         // --- paint
         let (fill, draw, lw0) = match pre {
+            "rel" if associative => (
+                self.style.get("entity fill"),
+                self.style.get("rel draw"),
+                self.style.length("rel line width"),
+            ),
             "aggr" => (
                 self.style.get("aggr fill"),
                 self.style.get("aggr draw"),
@@ -219,6 +227,18 @@ impl Layout<'_> {
                     st.number("isa slant"),
                     lw,
                 ),
+                "rel" if associative => g::associative_shape(
+                    cx,
+                    cy,
+                    tw,
+                    th,
+                    inner_or(2.0),
+                    mlen("minimum width", "rel minimum width"),
+                    mlen("minimum height", "rel minimum height"),
+                    aspect,
+                    lw,
+                    st.length("associative gap"),
+                ),
                 "rel" => g::diamond_shape(
                     cx,
                     cy,
@@ -295,7 +315,7 @@ impl Layout<'_> {
         let probe = make(0.0, 0.0);
         let (cx, cy) = self.node_position(e.pos.as_ref(), opts, &probe, gfx);
         let shape = make(cx, cy);
-        self.register(&e.id, shape.clone(), k);
+        self.register(&e.id, shape.clone(), if associative { "associative" } else { k });
         gfx.shape = Some(shape.clone());
         gfx.handles.insert("center".into(), Handle::Point((cx, cy)));
         let stroke =
@@ -307,6 +327,18 @@ impl Layout<'_> {
             pattern: None,
             arrows: Vec::new(),
         });
+        if associative {
+            // solid, single, whatever the rectangle's options say
+            let fill = parse_color(Some(self.style.get("rel fill")), Some(WHITE));
+            let draw = parse_color(Some(self.style.get("rel draw")), Some(super::BLACK));
+            gfx.path(PathPrim {
+                segs: shape.inner_diamond(),
+                stroke: draw.map(|c| Stroke { color: Some(c), width: lw, dash: None, double: None }),
+                fill,
+                pattern: None,
+                arrows: Vec::new(),
+            });
+        }
         if pre == "aggr" {
             let line = Stroke::new(parse_color(Some(self.style.get("aggr draw")), Some(super::BLACK)), lw);
             let (a1, a2) = (shape.anchor("north west"), shape.anchor("south east"));

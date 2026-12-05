@@ -21,4 +21,12 @@
   \entity{p}(0,0){Person}
   \attributes[anchor=north]{p}{*PID : integer, name}
 \end{erdiagram}
+% a comma inside parentheses stays in its attribute (3.1)
+\begin{erdiagram}[show types]
+  \entity{e}(0,0){Invoice}
+  \attributes{e}{*Invoice no : integer, Amount : numeric(8,2), phone (home, work), addr{street, zip (5, digits)}, Note}
+  \entity{f}(7,0){Other}
+  \attributes{f}{*Id, Price : {decimal(10,2)}, a), b}
+\end{erdiagram}
+
 \end{document}

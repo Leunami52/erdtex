@@ -136,7 +136,9 @@ pub fn choose_side(req: &str, vx: f64, vy: f64) -> bool {
             vx > 0.0
         }
     };
-    let req = if req == "auto" { if vx.abs() >= vy.abs() { "above" } else { "right" } } else { req };
+    // a line at 45° is a tie: TeX (pgfmath, about 1e-5 pt) sees |vx| = |vy| and chooses `above`, so
+    // differences in the last bits of the arithmetic must not decide it
+    let req = if req == "auto" { if vx.abs() >= vy.abs() - 1e-6 { "above" } else { "right" } } else { req };
     match req {
         "above" => {
             if vx > 0.01 {

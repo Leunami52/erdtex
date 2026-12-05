@@ -38,6 +38,7 @@ pub const ER_DEFAULTS: &[(&str, &str)] = &[
     ("rel minimum width", "2cm"),
     ("rel minimum height", "1.4cm"),
     ("rel aspect", "1.6"),
+    ("associative gap", "0pt"),
     ("dependency color", "red!70!black"),
     ("dependency font", "\\normalfont\\bfseries"),
     ("isa label", "IS\\_A"),

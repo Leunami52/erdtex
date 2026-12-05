@@ -78,6 +78,8 @@ export function toolIcon(name: string, dark: boolean): string {
         diamond(20, 16, 15, 11, ["weak relationship", "existence dependency", "identification dependency"].includes(name)) +
         (({ "existence dependency": label("E", "rgb(178,0,0)"), "identification dependency": label("Id", "rgb(178,0,0)"), "part of": label("p", "#000") } as Record<string, string>)[name] ?? "")
       );
+    case "associative entity":
+      return `<rect x="4" y="5" width="32" height="22" fill="${GRAY}" stroke="#000" stroke-width="1.3"/>` + diamond(20, 16, 16, 11);
     case "is a":
     case "can be":
       return hexagon(20, 16, 17, 9) + label(name === "is a" ? "IS" : "CB", "#000") + arrow(i, 20, 5, 20, 0.5, 1, 1.0);

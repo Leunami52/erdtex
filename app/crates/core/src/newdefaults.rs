@@ -78,7 +78,7 @@ fn groups(kind: Kind) -> &'static [(&'static str, &'static [&'static str])] {
     match kind {
         Kind::Er => &[
             ("Entities", &["entity ", "weak "]),
-            ("Relationships", &["rel ", "dependency "]),
+            ("Relationships", &["rel ", "associative ", "dependency "]),
             ("Generalisation and aggregation", &["isa ", "canbe ", "partof ", "constraint "]),
             ("Attributes", &["attr ", "attribute ", "chen ", "type "]),
             ("Cardinalities and roles", &["card ", "crow ", "role "]),

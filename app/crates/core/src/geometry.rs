@@ -100,6 +100,14 @@ pub enum ShapeKind {
         hy: f64,
         slant: f64,
     },
+    /// the package's `er associative`: a relationship's diamond (half sizes `hx`, `hy`) inside a
+    /// rectangle `gap` away from its corners.  The rectangle is the border and the outline; the
+    /// diamond is drawn on its own (`inner_diamond`).
+    Associative {
+        hx: f64,
+        hy: f64,
+        gap: f64,
+    },
 }
 
 impl Shape {
@@ -182,6 +190,32 @@ impl Shape {
             }
             ShapeKind::Triangle { apex, left, right } => poly(vec![*left, *right, *apex]),
             ShapeKind::Hexagon { hx, hy, slant } => poly(self.hexagon_pts(*hx, *hy, *slant, 0.0)),
+            ShapeKind::Associative { hx, hy, gap } => poly(self.rect_pts(*hx, *hy, *gap)),
+        }
+    }
+
+    /// The diamond inside an associative entity type's rectangle; nothing for other shapes.
+    pub fn inner_diamond(&self) -> Vec<PathOp> {
+        let ShapeKind::Associative { hx, hy, .. } = self.kind else { return Vec::new() };
+        let mut ops: Vec<PathOp> = Vec::new();
+        for (k, q) in self.diamond_pts(hx, hy, 0.0).into_iter().enumerate() {
+            ops.push(if k == 0 { PathOp::Move(q) } else { PathOp::Line(q) });
+        }
+        ops.push(PathOp::Close);
+        ops
+    }
+
+    /// The rectangle an associative entity type is bounded by, as a plain rectangle; the shape
+    /// itself for every other kind.
+    fn as_rect(&self) -> Shape {
+        match self.kind {
+            ShapeKind::Associative { hx, hy, gap } => Shape {
+                cx: self.cx,
+                cy: self.cy,
+                outer: self.outer,
+                kind: ShapeKind::Rect { hw: hx + gap, hh: hy + gap, radius: 0.0 },
+            },
+            _ => self.clone(),
         }
     }
 
@@ -213,6 +247,7 @@ impl Shape {
             ShapeKind::Hexagon { hx, hy, slant } => {
                 ray_polygon(self.cx, self.cy, dx, dy, &self.hexagon_pts(*hx, *hy, *slant, o))
             }
+            ShapeKind::Associative { .. } => self.as_rect().border_dir(dx, dy),
         }
     }
 
@@ -225,6 +260,9 @@ impl Shape {
                 (cx - hx, cy - hy, cx + hx, cy + hy)
             }
             ShapeKind::Ellipse { a, b } => (cx - a, cy - b, cx + a, cy + b),
+            ShapeKind::Associative { hx, hy, gap } => {
+                (cx - hx - gap, cy - hy - gap, cx + hx + gap, cy + hy + gap)
+            }
             ShapeKind::Triangle { apex, left, right } => {
                 let xs = [left.0, right.0, apex.0];
                 let ys = [left.1, right.1, apex.1];
@@ -314,6 +352,7 @@ impl Shape {
                 }
             }
             ShapeKind::Ellipse { .. } | ShapeKind::Triangle { .. } => self.border_angle(a),
+            ShapeKind::Associative { .. } => self.as_rect().compass(a),
         }
     }
 
@@ -337,7 +376,7 @@ impl Shape {
                 }
                 *hy != 0.0 && ax <= hx - slant * ay / hy
             }
-            ShapeKind::Point | ShapeKind::Rect { .. } => {
+            ShapeKind::Point | ShapeKind::Rect { .. } | ShapeKind::Associative { .. } => {
                 let (x0, y0, x1, y1) = self.bbox();
                 x0 <= x && x <= x1 && y0 <= y && y <= y1
             }
@@ -388,6 +427,25 @@ pub fn diamond_shape(
         outer: lw / 2.0,
         kind: ShapeKind::Diamond { hx: x.max(min_w / 2.0), hy: y.max(min_h / 2.0) },
     }
+}
+
+/// See `er associative`: the diamond as `diamond_shape` computes it, and the gap to the rectangle.
+#[allow(clippy::too_many_arguments)]
+pub fn associative_shape(
+    cx: f64,
+    cy: f64,
+    tw: f64,
+    th: f64,
+    inner: f64,
+    min_w: f64,
+    min_h: f64,
+    aspect: f64,
+    lw: f64,
+    gap: f64,
+) -> Shape {
+    let d = diamond_shape(cx, cy, tw, th, inner, min_w, min_h, aspect, lw);
+    let ShapeKind::Diamond { hx, hy } = d.kind else { return d };
+    Shape { kind: ShapeKind::Associative { hx, hy, gap }, ..d }
 }
 
 /// See `\er@hexcalc`: wide enough for the corners of the text under the slanted sides.

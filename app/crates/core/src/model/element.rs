@@ -47,6 +47,20 @@ pub struct Node {
     pub generalisation: Option<Generalisation>,
 }
 
+impl Node {
+    /// An associative entity type: `\relationship[associative]`, a relationship type that other
+    /// relationship types can take part in.  It is a relationship type toward its participants
+    /// and an entity type toward the relationship types it takes part in.
+    pub fn is_associative(&self) -> bool {
+        self.command == "relationship" && self.opts.is_on("associative")
+    }
+
+    /// A relationship type that isn't associative (nor PART_OF).
+    pub fn is_plain_relationship(&self) -> bool {
+        self.command == "relationship" && !self.is_associative()
+    }
+}
+
 /// What an IS_A / CAN_BE adds to a node: the arrow to its supertype, and its type.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Generalisation {

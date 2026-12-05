@@ -388,14 +388,17 @@ pub(crate) fn label_and_role<'a>(
     (labelled.copied(), role)
 }
 
-/// The entities connected to relationship `rid` (also through junction points).
+/// The entities connected to relationship `rid` (also through junction points).  An associative
+/// entity type is a side of a plain relationship type it is linked to, as an entity type; to an
+/// associative entity type, only its participants (entity types) are sides.
 pub fn relationship_sides(doc: &Document, rid: &str) -> Vec<Side> {
     let links = Links::new(doc);
     let points: HashSet<&str> = doc.points().map(|p| p.id.as_str()).collect();
+    let plain = doc.by_id(rid).and_then(|e| e.as_node()).is_some_and(|n| n.is_plain_relationship());
     let mut out = Vec::new();
     walk_ends(&links, &points, rid, |node, path| {
         let Some(n) = doc.by_id(node).and_then(|e| e.as_node()) else { return };
-        if n.command != "entity" {
+        if n.command != "entity" && !(plain && n.is_associative()) {
             return;
         }
         let (labelled, role) = label_and_role(&links, path);
@@ -409,6 +412,15 @@ pub fn relationship_sides(doc: &Document, rid: &str) -> Vec<Side> {
         });
     });
     out
+}
+
+/// The relationship types associative entity type `aid` takes part in (those it is a side of).
+pub fn associative_uses(doc: &Document, aid: &str) -> Vec<String> {
+    doc.nodes()
+        .filter(|n| n.is_plain_relationship())
+        .filter(|n| relationship_sides(doc, &n.id).iter().any(|s| s.entity == aid))
+        .map(|n| n.id.clone())
+        .collect()
 }
 
 /// The relationship whose side `edge` belongs to, if any.

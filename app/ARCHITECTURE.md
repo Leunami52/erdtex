@@ -76,8 +76,15 @@ crow's foot, GSM labels), `attributes` (compact lists and ovals), `other` (notes
 ### The relational schema
 
 `relational/transform.rs` follows the Python `Transformer` phase by phase: attributes, generalisations,
-weak entities, entity relations, keys (supertypes and owners first), categorisation, relationships,
-multi-valued attributes, views, unique names, subdomain boxes.
+weak entities, entity relations, keys (supertypes and owners first), categorisation, relationships
+(associative entity types first, so that the relationship types taking part in them refer to their
+relations as to an entity type's), multi-valued attributes, views, unique names, subdomain boxes.
+
+Associative entity types (`\relationship[associative]`) are relationship types everywhere in the code,
+except where a rule says otherwise: `Node::is_associative`; `cardinality::relationship_sides` counts one as
+a side of the plain relationship types linked to it, and only entity types as its own sides; the layout and
+the package treat it as an entity type at a line to a relationship type (where the cardinality goes).
+`associative.rs` converts between one and the equivalent weak entity type.
 
 - Relations live in an arena (`Schema::tables`) and are referred to by `TableId`, because the Python code
   shares and moves them between lists; `Schema::relations` is the schema in order. A relation merged into

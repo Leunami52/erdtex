@@ -44,6 +44,7 @@
 )]
 
 pub mod arrange;
+pub mod associative;
 pub mod cardinality;
 pub mod colors;
 pub mod document;

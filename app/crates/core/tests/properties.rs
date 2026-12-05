@@ -17,6 +17,8 @@ fn diagram_text() -> impl Strategy<Value = String> {
     let pieces = prop::sample::select(vec![
         "\\entity",
         "\\relationship",
+        "\\relationship[associative]",
+        "\\partof",
         "\\link",
         "\\attributes",
         "\\isa",

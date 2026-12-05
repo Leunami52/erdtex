@@ -663,3 +663,31 @@ fn markdown_marks_keys_by_emphasis() {
     assert!(md.starts_with("## Relational schema\n"), "{md}");
     assert!(md.lines().any(|l| l == "- Trainee : {(**SId**, *PId*)}"), "{md}");
 }
+
+#[test]
+fn a_comma_inside_parentheses_does_not_end_an_attribute() {
+    let src = r"\entity{e}(0,0){Invoice}
+\attributes{e}{*Invoice no : integer, Amount : numeric(8,2), phone (home, work), addr{street, zip (5, digits)}, Note}";
+    let doc = Document::parse(src, Kind::Er).unwrap();
+    let tree = doc.attribute_trees(Some("e")).next().unwrap();
+    let names: Vec<(&str, Option<&str>)> =
+        tree.items.iter().map(|i| (i.text.as_str(), i.r#type.as_deref())).collect();
+    assert_eq!(
+        names,
+        [
+            ("Invoice no", Some("integer")),
+            ("Amount", Some("numeric(8,2)")),
+            ("phone (home,work)", None),
+            ("addr", None),
+            ("Note", None)
+        ]
+    );
+    assert_eq!(
+        tree.items[3].parts.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(),
+        ["street", "zip (5,digits)"]
+    );
+    let s = transform(&doc, &Settings::default(), &Overrides::new());
+    let sql = to_sql(&s, "postgresql", Default::default(), false, "", 255);
+    assert!(sql.contains("NUMERIC(8,2)") || sql.contains("NUMERIC(8, 2)"), "{sql}");
+    assert!(!sql.contains("unknown data type"), "{sql}");
+}

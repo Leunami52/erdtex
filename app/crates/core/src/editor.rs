@@ -41,6 +41,7 @@ pub fn node_tools(kind: Kind) -> &'static [NodeTool] {
             ("weak relationship", "relationship", Some("has"), &[("weak", None)]),
             ("existence dependency", "relationship", Some("has"), &[("dependency", Some("E"))]),
             ("identification dependency", "relationship", Some("has"), &[("dependency", Some("Id"))]),
+            ("associative entity", "relationship", Some("relates"), &[("associative", None)]),
             ("part of", "partof", None, &[]),
             ("chen attribute", "attribute", Some("attribute"), &[]),
         ],
@@ -104,6 +105,9 @@ pub fn tip(tool: &str) -> &'static str {
         }
         "identification dependency" => {
             "Weak relationship with identification dependency (Id), which includes existence dependency: the weak entity's key is only unique together with its owner's"
+        }
+        "associative entity" => {
+            "Associative entity type: a relationship type that other relationship types can take part in"
         }
         "part of" => "Aggregation (PART_OF)",
         "chen attribute" => "Chen-style attribute (click on its node)",

@@ -973,3 +973,79 @@ fn badges_mark_elements_with_problems() {
     ed.show_hints = true;
     assert!(problems::tooltip(&mut ed, key, true).starts_with("Hint: "));
 }
+
+const WORKS: &str = r"\entity{emp}(0,0){Employee}
+\attributes[anchor=north]{emp}{*Emp no}
+\entity{proj}(8,0){Project}
+\attributes[anchor=north]{proj}{*Proj no}
+\relationship[associative]{works}(4,0){works on}
+\link{emp}{works}{n}
+\link{works}{proj}{n}
+\relationship{uses}(4,-2.4){uses}
+\entity{mach}(4,-4.6){Machine}
+\attributes[anchor=west]{mach}{*Serial no}
+\link{works}{uses}{n}
+\link{uses}{mach}{n}
+";
+
+fn button(f: &Form, id: &str) -> bool {
+    f.rows.iter().any(|r| r.id == id)
+}
+
+#[test]
+fn an_associative_entity_type_in_the_element_pane() {
+    let mut ed = editor(WORKS, Kind::Er);
+    let f = select(&mut ed, "works");
+    assert_eq!(f.title, "Associative entity type");
+    let (cur, items) = choice(&f, "kind");
+    assert_eq!(cur, "associative");
+    assert!(items.iter().any(|(v, t, _)| v == "associative" && t == "associative entity type"));
+    assert!(f.all_text().contains("Employee, Project"), "{}", f.all_text());
+    assert!(f.all_text().contains("uses"), "{}", f.all_text());
+    assert!(button(&f, "convert-weak"));
+    assert!(!format!("{:?}", f.field("more")).contains("associative"), "not repeated under More options");
+    // back to a relationship type: not while 'uses' takes part in it
+    match set(&mut ed, "kind", "") {
+        Outcome::Refused(why) => assert!(why.contains("'uses' takes part in 'works on'"), "{why}"),
+        o => panic!("{o:?}"),
+    }
+    assert!(text(&ed).contains(r"\relationship[associative]{works}"));
+}
+
+#[test]
+fn a_relationship_type_becomes_associative_and_back_by_its_kind() {
+    let mut ed = editor(&WORKS.replace("[associative]", "").replace(r"\link{works}{uses}{n}", ""), Kind::Er);
+    select(&mut ed, "works");
+    assert_eq!(set(&mut ed, "kind", "associative"), Outcome::Done);
+    assert!(text(&ed).contains(r"\relationship[associative]{works}"), "{}", text(&ed));
+    assert_eq!(set(&mut ed, "kind", "weak"), Outcome::Done);
+    assert!(text(&ed).contains(r"\relationship[weak]{works}"), "{}", text(&ed));
+    ed.undo();
+    ed.undo();
+    assert!(text(&ed).contains(r"\relationship{works}(4,0)"), "{}", text(&ed));
+}
+
+#[test]
+fn converting_to_the_weak_form_and_back_is_one_step_each() {
+    let mut ed = editor(WORKS, Kind::Er);
+    select(&mut ed, "works");
+    assert_eq!(set(&mut ed, "convert-weak", ""), Outcome::Done);
+    assert_eq!(ed.session().undo_label(), Some("Convert to weak entity type"));
+    assert!(text(&ed).contains(r"\entity[weak]{works}"), "{}", text(&ed));
+    let f = select(&mut ed, "works");
+    assert_eq!(f.title, "Weak entity type");
+    assert!(button(&f, "convert-associative"));
+    assert_eq!(set(&mut ed, "convert-associative", ""), Outcome::Done);
+    assert!(text(&ed).contains(r"\relationship[associative]{works}"), "{}", text(&ed));
+    ed.undo();
+    ed.undo();
+    assert_eq!(text(&ed), WORKS);
+}
+
+#[test]
+fn the_tool_places_an_associative_entity_type() {
+    let mut ed = editor("", Kind::Er);
+    ed.place("associative entity", 2.0, 1.0, true);
+    assert!(text(&ed).contains(r"\relationship[associative]"), "{}", text(&ed));
+    assert!(diagram_core::editor::palette(Kind::Er).iter().any(|(_, t)| t.contains(&"associative entity")));
+}

@@ -119,6 +119,21 @@ test("the website's keys and Help entries", async ({ page }) => {
   expect(file).not.toContain("Open Recent");
 });
 
+test("an associative entity type is placed from the palette", async ({ page }) => {
+  await expect.poll(async () => (await state(page)).tabs.length).toBe(2);
+  await hook(page, "focusCanvas");
+  await page.keyboard.press("Alt+N");
+  await expect.poll(async () => (await state(page)).tabs.length).toBe(3);
+  const tool = page.locator('[data-tool="associative entity"]');
+  await expect(tool).toBeVisible();
+  await tool.click();
+  const canvas = page.locator("[data-testid=canvas]");
+  const box = await canvas.boundingBox();
+  if (!box) throw new Error("no canvas");
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect.poll(async () => hook<string>(page, "text")).toContain("\\relationship[associative]");
+});
+
 test("after the first visit it works offline", async ({ page, context }) => {
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();

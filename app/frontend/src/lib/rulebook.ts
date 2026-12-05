@@ -51,6 +51,7 @@ export const ELEMENT_TOOLS: Record<string, string> = {
   "weak entity type": "weak entity",
   "relationship type": "relationship",
   "weak relationship type": "weak relationship",
+  "associative entity type": "associative entity",
   attribute: "attribute tree",
   "attribute list": "attribute tree",
   "Chen attribute": "chen attribute",

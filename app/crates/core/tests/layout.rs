@@ -45,6 +45,66 @@ fn shapes_match_tikz() {
 }
 
 #[test]
+fn associative_entity_types_match_tikz() {
+    // \pgfpointanchor of the package's `er associative` nodes, relative to their centres
+    let a = "\\relationship[associative]{a}(0,0){A}";
+    close(anchor(a, Kind::Er, "north"), (0.0, 20.21684), 0.02);
+    close(anchor(a, Kind::Er, "east"), (28.75275, 0.0), 0.02);
+    close(anchor(a, Kind::Er, "30"), (28.75275, 16.60118), 0.02);
+    close(anchor(a, Kind::Er, "north east"), (28.75275, 20.21684), 0.02);
+    let at = |src: &str, name: &str, engine: &dyn TextEngine| {
+        let doc = er(src);
+        let lay = layout(&doc, engine);
+        let s = lay.gfx.iter().rev().find_map(|g| g.shape.clone()).unwrap();
+        let (x, y) = s.anchor(name);
+        (x - s.cx, y - s.cy)
+    };
+    let d = "\\setup{associative gap=3pt}\n\\relationship[associative]{d}(0,0){A}";
+    close(at(d, "north", &DummyEngine), (0.0, 23.21684), 0.02);
+    close(at(d, "east", &DummyEngine), (31.75275, 0.0), 0.02);
+    close(at(d, "30", &DummyEngine), (31.75275, 18.33331), 0.02);
+    // with real fonts: the diamond grows with the label, the rectangle with it
+    let real = |src: &str, name: &str| {
+        let doc = er(src);
+        let lay = layout(&doc, &FONTS);
+        let s = lay.gfx.iter().rev().find_map(|g| g.shape.clone()).unwrap();
+        let (x, y) = s.anchor(name);
+        (x - s.cx, y - s.cy)
+    };
+    // (the text is measured about 0.13pt wider than TeX does, for plain relationship types too)
+    let b = "\\relationship[associative]{b}(0,0){works on}";
+    close(real(b, "north"), (0.0, 20.21684), 0.15);
+    close(real(b, "east"), (30.49695, 0.0), 0.15);
+    close(real(b, "south west"), (-30.49695, -20.21684), 0.15);
+    let c = "\\relationship[associative]{c}(0,0){is under\\\\treatment}";
+    close(real(c, "north"), (0.0, 25.89189), 0.15);
+    close(real(c, "east"), (41.2471, 0.0), 0.15);
+    close(real(c, "10"), (41.2471, 7.27312), 0.15);
+    // exactly as large as the plain relationship type's diamond, as in TeX
+    for label in ["works on", "is under\\\\treatment", "A"] {
+        let plain = real(&format!("\\relationship{{p}}(0,0){{{label}}}"), "east");
+        let assoc = real(&format!("\\relationship[associative]{{p}}(0,0){{{label}}}"), "east");
+        close(assoc, plain, 1e-9);
+    }
+}
+
+#[test]
+fn associative_entity_types_draw_a_diamond_in_a_rectangle() {
+    let doc = er("\\relationship[associative]{a}(0,0){A}");
+    let lay = layout(&doc, &DummyEngine);
+    let s = lay.gfx[0].shape.clone().unwrap();
+    assert!(matches!(s.kind, ShapeKind::Associative { .. }));
+    // the rectangle filled like an entity type, then the diamond, then the label
+    let paths: Vec<_> = lay.gfx[0]
+        .prims
+        .iter()
+        .filter_map(|p| if let diagram_core::layout::Prim::Path(p) = p { Some(p) } else { None })
+        .collect();
+    assert_eq!(paths.len(), 2, "{paths:?}");
+    assert_ne!(paths[0].fill, paths[1].fill, "rectangle grey, diamond white");
+}
+
+#[test]
 fn the_triangle_with_real_fonts() {
     // TikZ: apex 23.537, corners (+-37.713, -14.178) for a one-letter label
     let doc = Document::parse("\\abstract{t}(0,0){A}", Kind::Gsm).unwrap();
@@ -304,4 +364,14 @@ fn a_fixed_position_is_relative_to_its_owner() {
     let c = |n: &str| got.iter().find(|(m, _, _)| m == n).map(|(_, s, _)| (s.cx, s.cy)).unwrap();
     assert!((c("a").0 - 3.0 * CM).abs() < 0.01);
     assert!((c("b").1 - 2.0 * CM).abs() < 0.01);
+}
+
+#[test]
+fn a_line_at_45_degrees_puts_its_labels_where_tex_does() {
+    // the two components differ in the last bits only: a tie, `above` as in TeX
+    let (vx, vy) = (-73.151897881806, -73.15189788180605);
+    assert_eq!(choose_side("auto", vx, vy), choose_side("above", vx, vy));
+    assert_eq!(choose_side("auto", vy, vx), choose_side("above", vy, vx));
+    // a real difference still decides
+    assert_eq!(choose_side("auto", -1.0, -3.0), choose_side("right", -1.0, -3.0));
 }

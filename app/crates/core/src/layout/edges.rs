@@ -199,8 +199,8 @@ impl Layout<'_> {
     pub(super) fn layout_edge(&mut self, e: &Edge, gfx: &mut Gfx) -> Fallible {
         let mut cardend = None;
         if self.is_er() {
-            let ta = self.types.get(e.src_id()).map(String::as_str);
-            let tb = self.types.get(e.dst_id()).map(String::as_str);
+            let ta = self.role_at(e.src_id(), e.dst_id());
+            let tb = self.role_at(e.dst_id(), e.src_id());
             cardend = Some(if ta == Some("entity") {
                 'a'
             } else if tb == Some("entity") {
@@ -304,12 +304,27 @@ impl Layout<'_> {
         }
     }
 
+    /// What a node is at a line to `other`: its command, except that an associative entity type
+    /// is an entity type at a line to a relationship type and a relationship type at any other
+    /// (as `\er@roles` in the package).
+    fn role_at(&self, node: &str, other: &str) -> Option<&str> {
+        let t = self.types.get(node).map(String::as_str);
+        if t != Some("associative") {
+            return t;
+        }
+        Some(if self.types.get(other).map(String::as_str) == Some("relationship") {
+            "entity"
+        } else {
+            "relationship"
+        })
+    }
+
     /// The crow's foot symbol drawn instead of the label, if any.
     fn crow_kind_at(&self, card: &str, cardend: Option<char>, src: &str, dst: &str) -> Option<&'static str> {
-        let ent = endpoint_id(if cardend == Some('b') { dst } else { src });
+        let (ent, other) = if cardend == Some('b') { (dst, src) } else { (src, dst) };
         if card.is_empty()
             || self.style.get("card symbols") != "crowsfoot"
-            || self.types.get(ent).map(String::as_str) != Some("entity")
+            || self.role_at(endpoint_id(ent), endpoint_id(other)) != Some("entity")
         {
             return None;
         }

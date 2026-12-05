@@ -54,7 +54,7 @@ def main() -> int:
                   " badge: p.querySelector('.badge').textContent, svgs: p.querySelectorAll('[data-example] svg').length,"
                   " applies: p.querySelectorAll('.element svg').length}")
         check("ER-1" in page["h"] and page["badge"] == "Hint", f"a rule's page: its id, title and badge ({page})")
-        check(page["svgs"] == 3 and page["applies"] == 2, f"its examples drawn, and the symbols of what it applies to ({page})")
+        check(page["svgs"] == 4 and page["applies"] == 2, f"its examples drawn, and the symbols of what it applies to ({page})")
         # the search
         u.d.js("const i = document.querySelector('[data-testid=rulebook-search]'); i.value = 'amphibious';"
                "i.dispatchEvent(new Event('input', {bubbles: true}))")

@@ -1,0 +1,50 @@
+% Associative entity types: complex-complex with an attribute, taking part in a complex-complex
+% and a single-complex relationship; with a key attribute of its own; ternary.
+\entity{emp}(0,0){Employee}
+\attributes[anchor=north]{emp}{*Emp no : integer, Name : varchar(60)}
+\entity{proj}(8,0){Project}
+\attributes[anchor=north]{proj}{*Proj no : integer, Title : varchar(80)}
+\relationship[associative]{works}(4,0){works on}
+\attributes[anchor=north east]{works}{Hours : numeric(5,1)}
+\link{emp}{works}{n}
+\link{works}{proj}{n}
+\relationship{uses}(4,-2.6){uses}
+\entity{mach}(4,-5){Machine}
+\attributes[anchor=west]{mach}{*Serial no : integer}
+\link{works}{uses}{n}
+\link{uses}{mach}{n}
+\relationship{rated}(8,-2.6){rated by}
+\entity{mgr}(8,-5){Manager}
+\attributes[anchor=east]{mgr}{*Staff no : integer}
+\link{works}{rated}{n}
+\link{rated}{mgr}{1}
+
+\entity{cust}(14,0){Customer}
+\attributes[anchor=north]{cust}{*Customer no : integer}
+\entity{car}(22,0){Car}
+\attributes[anchor=north]{car}{*Plate : varchar(10)}
+\relationship[associative]{rents}(18,0){rents}
+\attributes[anchor=north east]{rents}{*From : date, Until : date}
+\link{cust}{rents}{n}
+\link{rents}{car}{n}
+\relationship{billed}(18,-2.6){billed on}
+\entity{inv}(18,-5){Invoice}
+\attributes[anchor=west]{inv}{*Invoice no : integer, Amount : numeric(8,2)}
+\link{rents}{billed}{n}
+\link{billed}{inv}{1}
+
+\entity{doc}(0,-9){Doctor}
+\attributes[anchor=west]{doc}{*Doctor no : integer}
+\entity{pat}(8,-9){Patient}
+\attributes[anchor=east]{pat}{*Patient no : integer}
+\entity{ward}(4,-11.6){Ward}
+\attributes[anchor=west]{ward}{*Ward no : integer}
+\relationship[associative]{treats}(4,-9){treats}
+\link{doc}{treats}{n}
+\link{treats}{pat}{n}
+\link{treats}{ward}{n}
+\relationship{presc}(4,-6.9){prescribes}
+\entity{drug}(12,-6.9){Drug}
+\attributes[anchor=north]{drug}{*Drug code : varchar(12)}
+\link{treats}{presc}{n}
+\link{presc}{drug}{n}

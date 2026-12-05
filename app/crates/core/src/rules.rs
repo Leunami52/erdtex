@@ -12,8 +12,9 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::cardinality::{
-    Card, LabelChanges, RELATIONSHIPS, Side, apply_changes, diagram_notation, label_notation, n_form,
-    notation_name, parse_card, plan_relationship, relationship_notation, relationship_sides,
+    Card, LabelChanges, RELATIONSHIPS, Side, apply_changes, associative_uses, diagram_notation,
+    label_notation, n_form, notation_name, parse_card, plan_relationship, relationship_notation,
+    relationship_sides,
 };
 use crate::document::{Document, Kind};
 use crate::generalisation::parse_constraint;
@@ -57,6 +58,8 @@ pub enum FixAction {
     ConvertLabels(LabelChanges),
     /// this weak relationship becomes a normal one: no `weak` or `dependency=`, single lines
     MakeNormal,
+    /// this relationship type becomes an associative entity type
+    MakeAssociative(String),
 }
 
 /// A button that solves a problem.
@@ -87,6 +90,7 @@ impl Fix {
             }
             FixAction::ConvertLabels(changes) => apply_changes(doc, changes),
             FixAction::MakeNormal => make_normal(doc, element),
+            FixAction::MakeAssociative(id) => set_associative(doc, id, true),
         }
     }
 }
@@ -120,6 +124,7 @@ pub fn node_kind<'a>(doc: &'a Document, reference: &str) -> Option<&'a str> {
     match &e.body {
         Body::Point(_) => Some("point"),
         Body::Node(n) if n.generalisation.is_some() => Some("isa"),
+        Body::Node(n) if n.is_associative() => Some("associative"),
         Body::Node(n) => Some(&n.command),
         _ => None,
     }
@@ -178,12 +183,31 @@ fn connect(doc: &Document, command: &str, src: &str, dst: &str) -> (bool, &'stat
         if a == "entity" && b == "entity" {
             return no_by("DRAW-1", "two entities need a relationship in between");
         }
+        if a == "associative" && b == "associative" {
+            return no_by("DRAW-12", "associative entity types cannot be linked to each other");
+        }
+        if a == "associative" || b == "associative" {
+            let (other, other_ref) = if a == "associative" { (b, dst) } else { (a, src) };
+            if matches!(other, "partof" | "isa" | "canbe") {
+                return no_by(
+                    "DRAW-13",
+                    "associative entity types cannot take part in IS_A, CAN_BE or PART_OF",
+                );
+            }
+            if other == "relationship" && double_bordered(node(doc, endpoint_id(other_ref))) {
+                return no_by("DRAW-14", "associative entity types cannot take part in weak relationships");
+            }
+        }
         if relationish(a) && relationish(b) {
-            return no_by("DRAW-4", "relationships cannot be linked to each other");
+            return no_by(
+                "DRAW-4",
+                "relationships cannot be linked to each other; to relate one to the other, make it an \
+                 associative entity type",
+            );
         }
         if a == "attribute" || b == "attribute" {
             let other = if a == "attribute" { b } else { a };
-            if !matches!(other, "entity" | "relationship" | "attribute") {
+            if !matches!(other, "entity" | "relationship" | "associative" | "attribute") {
                 return no_by("DRAW-5", "attributes belong to entities or relationships");
             }
             return (true, "", String::new());
@@ -222,6 +246,24 @@ fn connect(doc: &Document, command: &str, src: &str, dst: &str) -> (bool, &'stat
         }
     }
     (true, "", String::new())
+}
+
+/// Makes relationship type `id` an associative entity type (`on`), or a relationship type again.
+pub fn set_associative(doc: &mut Document, id: &str, on: bool) {
+    let Some(key) = doc.by_id(id).map(|e| e.key) else { return };
+    if let Some(el) = doc.get_mut(key) {
+        if let Body::Node(n) = &mut el.body {
+            if n.command != "relationship" {
+                return;
+            }
+            if on {
+                n.opts.set("associative", None);
+            } else {
+                n.opts.remove("associative");
+            }
+        }
+        el.touch();
+    }
 }
 
 /// Is there such an edge already?
@@ -466,7 +508,16 @@ fn name(doc: &Document, ident: &str) -> String {
 fn check_er(doc: &Document, out: &mut Problems) {
     let mut kind: HashMap<&str, &str> = HashMap::new();
     for n in doc.nodes() {
-        kind.insert(&n.id, if n.generalisation.is_some() { "isa" } else { &n.command });
+        kind.insert(
+            &n.id,
+            if n.generalisation.is_some() {
+                "isa"
+            } else if n.is_associative() {
+                "associative"
+            } else {
+                &n.command
+            },
+        );
     }
     for p in doc.points() {
         kind.insert(&p.id, "point");
@@ -474,11 +525,50 @@ fn check_er(doc: &Document, out: &mut Problems) {
     let mut links: HashMap<&str, usize> = HashMap::new();
     let mut weak_linked: HashSet<&str> = HashSet::new();
     for (key, e) in keyed_edges(doc) {
-        let (Some(a), Some(b)) = (kind.get(e.src_id()).copied(), kind.get(e.dst_id()).copied()) else {
+        let (Some(ra), Some(rb)) = (kind.get(e.src_id()).copied(), kind.get(e.dst_id()).copied()) else {
             continue;
         };
         *links.entry(e.src_id()).or_default() += 1;
         *links.entry(e.dst_id()).or_default() += 1;
+        // what each end is at this line (an associative entity type: see `associative_role`)
+        let (a, b) = (associative_role(ra, rb), associative_role(rb, ra));
+        let mut specific = false;
+        if ra == "associative" && rb == "associative" {
+            specific = true;
+            out.rule(
+                "ER-35",
+                key,
+                Severity::Error,
+                "two associative entity types are linked directly; one cannot take part in the other",
+                None,
+            );
+        }
+        for (x, y) in [(ra, rb), (rb, ra)] {
+            if x == "associative" && matches!(y, "partof" | "isa" | "canbe") {
+                specific = true;
+                out.rule(
+                    "ER-36",
+                    key,
+                    Severity::Error,
+                    "an associative entity type cannot take part in IS_A, CAN_BE or PART_OF",
+                    None,
+                );
+            }
+        }
+        for (x, y, other) in [(ra, rb, e.dst_id()), (rb, ra, e.src_id())] {
+            if x == "associative" && y == "relationship" && double_bordered(node(doc, other)) {
+                out.rule(
+                    "ER-38",
+                    key,
+                    Severity::Error,
+                    format!(
+                        "the associative entity type cannot take part in the weak relationship '{}'",
+                        name(doc, other)
+                    ),
+                    None,
+                );
+            }
+        }
         if a == "entity" && b == "entity" {
             out.rule(
                 "ER-5",
@@ -488,11 +578,18 @@ fn check_er(doc: &Document, out: &mut Problems) {
                 None,
             );
         }
-        if ER_RELATIONSHIPS.contains(&a) && ER_RELATIONSHIPS.contains(&b) {
-            out.rule("ER-6", key, Severity::Error, "two relationships are linked directly", None);
+        if ER_RELATIONSHIPS.contains(&a) && ER_RELATIONSHIPS.contains(&b) && !specific {
+            out.rule(
+                "ER-6",
+                key,
+                Severity::Error,
+                "two relationships are linked directly; to relate one to the other, make it an associative \
+                 entity type",
+                associative_fix(doc, e),
+            );
         }
         for (x, y) in [(a, b), (b, a)] {
-            if (x == "isa" || x == "canbe") && y != "entity" && y != "point" {
+            if (x == "isa" || x == "canbe") && y != "entity" && y != "point" && !specific {
                 out.rule(
                     "ER-7",
                     key,
@@ -590,6 +687,35 @@ fn check_er(doc: &Document, out: &mut Problems) {
             }
             if doc.attribute_trees(Some(&n.id)).next().is_some() {
                 out.rule("ER-32", key, Severity::Warning, "a generalisation cannot have attributes", None);
+            }
+        } else if n.is_associative() {
+            if relationship_sides(doc, &n.id).len() < 2 {
+                out.rule(
+                    "ER-39",
+                    key,
+                    Severity::Warning,
+                    "an associative entity type needs at least two participating entity types",
+                    None,
+                );
+            }
+            if double_bordered(Some(n)) {
+                out.rule(
+                    "ER-37",
+                    key,
+                    Severity::Error,
+                    "an associative entity type cannot be weak or have a dependency (E/Id)",
+                    None,
+                );
+            }
+            if associative_uses(doc, &n.id).is_empty() {
+                out.rule(
+                    "ER-40",
+                    key,
+                    Severity::Hint,
+                    "no relationship takes part in this associative entity type; an ordinary relationship \
+                     would do",
+                    None,
+                );
             }
         } else if ER_RELATIONSHIPS.contains(&n.command.as_str()) {
             if count(&n.id) < 2 {
@@ -691,10 +817,63 @@ fn check_er(doc: &Document, out: &mut Problems) {
             && !keyed.contains(n.id.as_str())
             && !subtypes.contains(n.id.as_str())
             && !identified_by_subtypes(doc, &n.id, &keyed, &mut Vec::new())
+            && !identified_by_owners(doc, n)
         {
             out.rule("ER-1", key, Severity::Hint, "this entity has no key attribute", None);
         }
     }
+}
+
+/// A weak entity type identified by two or more owners (Id dependencies to different entity
+/// types): their keys together are its key, as for an associative entity type (ER-1).
+fn identified_by_owners(doc: &Document, n: &Node) -> bool {
+    if !n.opts.is_on("weak") {
+        return false;
+    }
+    let mut owners: BTreeSet<String> = BTreeSet::new();
+    for r in doc.nodes().filter(|r| r.command == "relationship" && r.opts.get("dependency") == Some("Id")) {
+        let sides = relationship_sides(doc, &r.id);
+        if sides.len() == 2 && sides.iter().any(|s| s.entity == n.id) {
+            owners.extend(sides.into_iter().map(|s| s.entity).filter(|e| *e != n.id));
+        }
+    }
+    owners.len() >= 2
+}
+
+/// What a node of kind `kind` is at a line to one of kind `other`: an associative entity type is an
+/// entity type at a line to a relationship type (it takes part in it) and a relationship type at any
+/// other line (to its participants above all); the kind itself for every other node.
+pub fn associative_role<'a>(kind: &'a str, other: &str) -> &'a str {
+    match kind {
+        "associative" if other == "relationship" => "entity",
+        "associative" => "relationship",
+        k => k,
+    }
+}
+
+/// The fix for two relationship types linked directly (ER-6): the one with more participants
+/// becomes associative, so that the other can take part in it (the line's first end on a tie).
+fn associative_fix(doc: &Document, e: &Edge) -> Option<Fix> {
+    let (a, b) = (node(doc, e.src_id())?, node(doc, e.dst_id())?);
+    if !(a.is_plain_relationship() && b.is_plain_relationship())
+        || double_bordered(Some(a)) && double_bordered(Some(b))
+    {
+        return None;
+    }
+    let parts = |n: &Node| relationship_sides(doc, &n.id).len();
+    let mut pick = if parts(b) > parts(a) { b } else { a };
+    // a weak relationship can't become associative
+    if double_bordered(Some(pick)) {
+        pick = if std::ptr::eq(pick, a) { b } else { a };
+    }
+    let other = if std::ptr::eq(pick, a) { b } else { a };
+    if double_bordered(Some(other)) {
+        return None; // it would take part in a weak relationship (ER-38)
+    }
+    Fix::new(
+        format!("Make '{}' an associative entity type", name(doc, &pick.id)),
+        FixAction::MakeAssociative(pick.id.clone()),
+    )
 }
 
 /// Whether a supertype without a key of its own is identified through its subtypes: a complete IS_A

@@ -283,6 +283,39 @@ pub fn split_tex(s: &str, sep: char) -> Vec<String> {
     split(s, sep, |c| c == '{', |c| c == '}')
 }
 
+/// The items of an attribute list: split at the commas outside braces, as `split_tex`, then the
+/// pieces joined again (trimmed, with `,`) while a parenthesis is open, so that `numeric(8,2)` or
+/// `phone (home, work)` stay one item.  As `\er@attrlist` in the package.
+pub fn split_items(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut acc: Option<String> = None;
+    let mut depth = 0i64;
+    for piece in split_tex(s, ',') {
+        let piece = crate::text::strip(&piece);
+        let mut chars = piece.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => {
+                    chars.next();
+                }
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                _ => {}
+            }
+        }
+        acc = Some(match acc {
+            None => piece.to_string(),
+            Some(a) => format!("{a},{piece}"),
+        });
+        if depth <= 0 {
+            out.extend(acc.take());
+            depth = 0;
+        }
+    }
+    out.extend(acc);
+    out
+}
+
 fn split(s: &str, sep: char, open: impl Fn(char) -> bool, close: impl Fn(char) -> bool) -> Vec<String> {
     let mut parts = Vec::new();
     let mut cur = String::new();
@@ -357,6 +390,12 @@ mod tests {
     fn splitting() {
         assert_eq!(split_top("a{b,c},(d,e)", ','), ["a{b,c}", "(d,e)"]);
         assert_eq!(split_tex("(1,2)", ','), ["(1", "2)"]);
+        assert_eq!(split_items("*Id, Amount : numeric(8,2), Note"), ["*Id", "Amount : numeric(8,2)", "Note"]);
+        assert_eq!(split_items("phone (home, work), x"), ["phone (home,work)", "x"]);
+        assert_eq!(split_items("a), b"), ["a)", "b"]);
+        assert_eq!(split_items("a (b, c"), ["a (b,c"]);
+        assert_eq!(split_items("\\( a, b"), ["\\( a", "b"]);
+        assert_eq!(split_items("{x, (y}, z"), ["{x, (y},z"]);
         assert_eq!(split_tex("a\\,b", ','), ["a\\,b"]);
         assert_eq!(strip_braces(" {a}{b} "), "{a}{b}");
         assert_eq!(strip_braces("{{x}}"), "{x}");

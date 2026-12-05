@@ -12,9 +12,9 @@ It runs on the desktop (Linux and Windows) and in the browser. How it is built:
 
 | System | File | Needs |
 |---|---|---|
-| Debian, Ubuntu (22.04 and newer) | `ERDTeX-4.0.0-amd64.deb`: `sudo apt install ./ERDTeX-4.0.0-amd64.deb` | WebKitGTK 4.1 (installed with it) |
-| Fedora | `ERDTeX-4.0.0-x86_64.rpm`: `sudo dnf install ./ERDTeX-4.0.0-x86_64.rpm` | WebKitGTK 4.1 (installed with it) |
-| Windows 10 and 11 (64-bit) | `ERDTeX-4.0.0-setup.exe` (for the current user, no administrator rights) | WebView2 (part of Windows 11; the installer fetches it where it is missing) |
+| Debian, Ubuntu (22.04 and newer) | `ERDTeX-4.1.0-amd64.deb`: `sudo apt install ./ERDTeX-4.1.0-amd64.deb` | WebKitGTK 4.1 (installed with it) |
+| Fedora | `ERDTeX-4.1.0-x86_64.rpm`: `sudo dnf install ./ERDTeX-4.1.0-x86_64.rpm` | WebKitGTK 4.1 (installed with it) |
+| Windows 10 and 11 (64-bit) | `ERDTeX-4.1.0-setup.exe` (for the current user, no administrator rights) | WebView2 (part of Windows 11; the installer fetches it where it is missing) |
 
 The packages add a menu entry and register `.erd` and `.gsmd` files, so they open with ERDTeX
 by double click. On Linux, Open, Save As and Export show the desktop's own file dialog (KDE's on Plasma,
@@ -127,6 +127,14 @@ last.
   one above into each key, without end; `Id` gets a warning with a fix that makes it a normal
   relationship. With E, a hint points out that the topmost ones have none above them. In SQL, deleting
   one deletes those below it (`ON DELETE CASCADE`).
+* **Associative entity types** (the tool *Associative entity type*, `Ctrl+Shift+8`): a relationship type
+  that other relationship types can take part in, drawn as its diamond inside a rectangle (employees *work
+  on* projects; the work *uses* machines). A line to an entity type makes it a participant, a line from a
+  relationship type makes that one take part in it. **Kind** in the panel turns a relationship type into
+  one and back (not while relationship types take part in it); the panel lists its participants and what
+  takes part in it, and *Convert to weak entity type* turns it into the equivalent weak entity type with
+  one Id dependency per participant (*Convert to associative entity type* goes back). Two relationship
+  types linked directly get the fix *Make … an associative entity type*. Rule books ER-41 and ER-42.
 * **Double lines**: a link between a weak relationship (weak, E or Id) and a weak entity is double-lined
   automatically when it is created; older single ones get a warning with a one-click fix, double lines
   anywhere else are an error (also with a fix).
@@ -301,6 +309,7 @@ the keyboard layout puts another character on Shift+digit (on a German one, Shif
 | Ctrl+Shift+5 | Note | Subdomain |
 | Ctrl+Shift+6 | Subdomain | Junction point |
 | Ctrl+Shift+7 | Junction point | |
+| Ctrl+Shift+8 | Associative entity type | |
 
 General ones, for both kinds, include `Ctrl+N` / `Ctrl+Shift+N` (new ER / GSM diagram), `Ctrl+O`, `Ctrl+S`,
 `Ctrl+W`, `Ctrl+Tab`, `Ctrl+Alt+Right` / `Ctrl+Alt+Down` (split right / down), `Ctrl+Alt+PgDown` /
@@ -388,7 +397,8 @@ of the `CREATE TABLE` statements has to stay safe for foreign keys. No real data
 ## Relational schema and SQL (ER diagrams)
 
 *File → Relational Schema / SQL* (Ctrl+Shift+E) transforms the ER diagram into relations (entity types,
-1:n, n:n, 1:c, 1:1, c:c, recursive, n-ary, weak entities with E or Id dependency, aggregation, composite,
+1:n, n:n, 1:c, 1:1, c:c, recursive, n-ary, weak entities with E or Id dependency, associative entity types
+(always a relation of their own, referred to by the relationship types that take part in them), aggregation, composite,
 multi-valued and derived attributes, generalisation options (1) to (4)). The window stays open next to
 the diagram, doesn't block editing, and follows every change.
 
@@ -487,12 +497,14 @@ The program links to the rules wherever it applies one:
 Every change is checked against the modelling rules. Problems appear in the *Problems* pane (click to
 jump to the element), as coloured marks on the canvas and as tooltips:
 
-* **errors** (red): rule violations: entities or relationships linked directly, generalisations with
+* **errors** (red): rule violations: entities or relationships linked directly, associative entity types
+  linked to each other, to IS_A, CAN_BE, PART_OF or a weak relationship, or weak themselves, generalisations with
   non-entity members or supertypes, double lines anywhere but between a weak relationship and a weak
   entity, unknown or duplicate ids; in GSM diagrams IS-A edges that don't start at a subtype or end at a
   subtype or abstract type, IS-A cycles, IS-A paths with different roots, and components that don't start
   at an aggregation or grouping;
 * **warnings** (orange): incomplete or doubtful parts: relationships with fewer than two links,
+  associative entity types with fewer than two participants,
   generalisations without subtypes or without saying their type, weak entities without a weak (E/Id)
   relationship or with more than one owner, a missing double line, two weak entities without a single
   double line saying which one depends on the other, recursive relationships without roles that tell the
@@ -502,9 +514,10 @@ jump to the element), as coloured marks on the canvas and as tooltips:
   cardinalities on edges without an entity; an entity type identification dependent on itself, or depending
   on itself where no topmost one is possible;
 * **hints** (blue, can be hidden): entities without a key attribute (a supertype above a complete IS_A
-  whose subtypes all have keys doesn't need one), entity–relationship edges without
-  cardinality, older labels, a relationship deviating from the diagram's notation, TikZ code the editor
-  can't show, the topmost ones of an entity type that depends on itself (they depend on none).
+  whose subtypes all have keys doesn't need one, nor does a weak entity type identified by two or more
+  owners), entity–relationship edges without cardinality, older labels, a relationship deviating from the
+  diagram's notation, TikZ code the editor can't show, the topmost ones of an entity type that depends on
+  itself (they depend on none), an associative entity type that nothing takes part in.
 
 Where there is an obvious fix, the **Fix** button applies it; **Fix all** applies every one. The checks
 include everything the LaTeX packages warn about.

@@ -10,7 +10,7 @@ use crate::model::{
     AttrItem, AttributeTree, Body, Coord, Edge, Element, ElementKey, Generalisation, Grid, Meta, Node, Note,
     Options, Point, Raw, Setup, Subdomain, parse_coord_list,
 };
-use crate::texscan::{Arg, ParseError, Scanner, split_tex, strip_braces};
+use crate::texscan::{Arg, ParseError, Scanner, split_items, strip_braces};
 use crate::text::{slice, strip};
 
 /// The two kinds of diagrams.
@@ -511,7 +511,7 @@ impl Document {
 
 /// The attribute list's items: `*Key, a{b, c}, ...`.
 pub fn parse_items(text: &str) -> Result<Vec<AttrItem>, crate::model::ItemError> {
-    split_tex(text, ',')
+    split_items(text)
         .iter()
         .filter(|p| !strip_braces(strip(p)).is_empty())
         .map(|p| AttrItem::parse(p))
