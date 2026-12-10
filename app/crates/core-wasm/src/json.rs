@@ -118,12 +118,13 @@ fn field(f: &Field) -> Vec<(&'static str, String)> {
         Field::Text { text, button, tip } => {
             vec![("type", s("text")), ("text", s(text)), ("button", opt(button.as_deref())), ("tip", s(tip))]
         }
-        Field::Problem { severity: sv, message, fix } => {
+        Field::Problem { severity: sv, message, fix, normalise } => {
             vec![
                 ("type", s("problem")),
                 ("severity", severity(*sv)),
                 ("message", s(message)),
                 ("fix", opt(fix.as_deref())),
+                ("normalise", normalise.map_or("null".to_string(), |k| k.0.to_string())),
             ]
         }
         Field::Check { text, value, enabled, tip } => vec![
@@ -183,6 +184,22 @@ fn field(f: &Field) -> Vec<(&'static str, String)> {
         }
         Field::Attributes(rows) => vec![("type", s("attributes")), ("rows", arr(rows.iter().map(attr_row)))],
         Field::Lineage(rows) => vec![("type", s("lineage")), ("rows", arr(rows.iter().map(lineage_row)))],
+        Field::Fds(f) => vec![
+            ("type", s("fds")),
+            (
+                "rows",
+                arr(f.rows.iter().map(|r| {
+                    obj(&[
+                        ("key", r.key.to_string()),
+                        ("text", s(&r.text)),
+                        ("bad", arr(r.bad.iter().map(|b| s(b)))),
+                        ("malformed", s(&r.malformed)),
+                    ])
+                })),
+            ),
+            ("implied", arr(f.implied.iter().map(|t| s(t)))),
+            ("names", arr(f.names.iter().map(|t| s(t)))),
+        ],
         Field::Code(text) => vec![("type", s("code")), ("text", s(text))],
     }
 }
@@ -223,6 +240,7 @@ pub fn problems(list: &[Listed], summary: &str, count: usize) -> String {
                     ("text", s(&p.text)),
                     ("fix", opt(p.fix.as_deref())),
                     ("rule", s(p.rule)),
+                    ("normalise", p.normalise.map_or("null".to_string(), |k| k.0.to_string())),
                 ])
             })),
         ),
@@ -275,9 +293,53 @@ pub fn relational(v: &rmwindow::View) -> String {
             ("element", opt(p.element_id.as_deref())),
         ])
     });
+    let strs = |v: &[String]| arr(v.iter().map(|x| s(x)));
+    let normal = v.normal.iter().map(|r| {
+        let written = r.written.iter().map(|(t, unenforced, el, fd)| {
+            obj(&[
+                ("text", s(t)),
+                ("unenforced", unenforced.to_string()),
+                ("element", s(el)),
+                ("fd", fd.0.to_string()),
+            ])
+        });
+        let breaking = r.breaking.iter().map(|(t, fd)| {
+            obj(&[("text", s(t)), ("fd", fd.map_or("null".to_string(), |k| k.0.to_string()))])
+        });
+        obj(&[
+            ("relation", s(&r.relation)),
+            ("columns", strs(&r.columns)),
+            ("keys", strs(&r.keys)),
+            ("written", arr(written)),
+            ("implied", strs(&r.implied)),
+            ("cover", strs(&r.cover)),
+            ("form", s(r.form)),
+            ("next", s(r.next)),
+            ("breaking", arr(breaking)),
+            ("rule", s(r.rule)),
+            ("keysComplete", r.keys_complete.to_string()),
+        ])
+    });
+    let unchecked =
+        v.unchecked.iter().map(|(t, el, why)| obj(&[("text", s(t)), ("element", s(el)), ("reason", s(why))]));
     obj(&[
         ("er", v.er.to_string()),
         ("output", s(&v.output)),
+        ("hasFds", v.has_fds.to_string()),
+        ("normal", arr(normal)),
+        ("unchecked", arr(unchecked)),
+        (
+            "decomposed",
+            arr(v.decomposed.iter().map(|d| {
+                obj(&[
+                    ("relation", s(&d.relation)),
+                    ("into", strs(&d.into)),
+                    ("steps", strs(&d.steps)),
+                    ("lost", strs(&d.lost)),
+                    ("complete", d.complete.to_string()),
+                ])
+            })),
+        ),
         ("decisions", arr(decisions)),
         ("outdated", arr(outdated)),
         ("types", arr(types)),
@@ -285,6 +347,22 @@ pub fn relational(v: &rmwindow::View) -> String {
         ("issues", v.issues.to_string()),
         ("summary", s(&v.summary())),
         ("typesShown", v.types_shown.to_string()),
+    ])
+}
+
+/// What *Normalise…* would do.
+pub fn normalise(p: &diagram_core::normalise::Plan) -> String {
+    let strs = |v: &[String]| arr(v.iter().map(|x| s(x)));
+    obj(&[
+        ("cure", s(p.cure.name())),
+        ("title", s(&p.title)),
+        ("explanation", s(&p.explanation)),
+        ("text", opt(p.result.as_ref().map(|d| d.to_text()).as_deref())),
+        ("before", strs(&p.before)),
+        ("after", strs(&p.after)),
+        ("entity", s(&p.entity)),
+        ("relationship", s(&p.relationship)),
+        ("error", opt(p.error.as_deref())),
     ])
 }
 

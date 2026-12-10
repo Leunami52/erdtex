@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The generated SQL runs in real databases, in every variant: the ER test diagrams, the samples and the
 relational examples (app/crates/core/tests/data/rm_examples.json), each with both naming styles; as
-stored with both quotings and both rule sets, and with every other option of every decision
-(`devtool sql-variants`). Each script runs twice, so that its DROP statements are tried too.
+stored with both quotings and both rule sets, with every other option of every decision, and, where
+the diagram has functional dependencies, decomposed by 3NF synthesis and by BCNF (`devtool sql-variants`). Each script runs twice, so that its DROP statements are tried too.
 
   sqlite      in memory, with Python's own sqlite3
   postgresql  in a throwaway local server (initdb, pg_ctl), where PostgreSQL is installed

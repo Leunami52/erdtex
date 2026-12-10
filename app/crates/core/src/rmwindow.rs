@@ -28,6 +28,8 @@ pub struct Options {
     pub drop: bool,
     /// the diagram file's name, for the comment on top
     pub source: String,
+    /// the output decomposed (F12): `bcnf`, `3nf`, or empty for the schema as the diagram gives it
+    pub decomposition: String,
 }
 
 impl Default for Options {
@@ -41,6 +43,7 @@ impl Default for Options {
             quote_all: false,
             drop: false,
             source: String::new(),
+            decomposition: String::new(),
         }
     }
 }
@@ -119,6 +122,40 @@ pub struct ProblemRow {
     pub element_id: Option<String>,
 }
 
+/// A relation with written functional dependencies, as the *Normal forms* tab shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NormalRow {
+    pub relation: String,
+    pub columns: Vec<String>,
+    pub keys: Vec<String>,
+    /// (text, not enforced by the schema, the element it belongs to, the `\fd`)
+    pub written: Vec<(String, bool, String, ElementKey)>,
+    pub implied: Vec<String>,
+    pub cover: Vec<String>,
+    /// "1NF" … "BCNF"
+    pub form: &'static str,
+    /// the next normal form, empty in BCNF
+    pub next: &'static str,
+    /// (text, the `\fd` whose *Normalise…* cures it)
+    pub breaking: Vec<(String, Option<ElementKey>)>,
+    /// the rule about breaking the next normal form
+    pub rule: &'static str,
+    pub keys_complete: bool,
+}
+
+/// A relation of the decomposed output (F12).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DecomposedRow {
+    pub relation: String,
+    /// the relations it became (itself where it stays)
+    pub into: Vec<String>,
+    pub steps: Vec<String>,
+    /// the FDs no relation keeps (BCNF)
+    pub lost: Vec<String>,
+    /// false: a piece had too many columns to search
+    pub complete: bool,
+}
+
 /// What the window shows.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct View {
@@ -134,6 +171,13 @@ pub struct View {
     pub issues: usize,
     pub relations: usize,
     pub types_shown: bool,
+    /// the diagram has functional dependencies: the *Normal forms* tab is shown
+    pub has_fds: bool,
+    pub normal: Vec<NormalRow>,
+    /// written FDs that couldn't be put on one relation: (text, element, why)
+    pub unchecked: Vec<(String, String, String)>,
+    /// the output decomposed: what became of each relation with written FDs
+    pub decomposed: Vec<DecomposedRow>,
 }
 
 impl View {
@@ -196,7 +240,39 @@ pub fn view(doc: &Document, opts: &Options) -> View {
     let st = opts.settings();
     let schema = transform(doc, &st, &Overrides::new());
     let quote = if opts.quote_all { Quote::All } else { Quote::Needed };
-    let output = render(&schema, &opts.format, &opts.source, opts.marks(), opts.text_types, quote, opts.drop);
+    let has_fds = !crate::fd::check_all(doc).is_empty();
+    let report = if has_fds { crate::normal::report(doc, &schema) } else { crate::normal::Report::default() };
+    let how = match opts.decomposition.as_str() {
+        "bcnf" => Some(crate::normal::Decompose::Bcnf),
+        "3nf" => Some(crate::normal::Decompose::Synthesis3nf),
+        _ => None,
+    };
+    let (output, decomposed) = match how.filter(|_| has_fds) {
+        Some(how) => {
+            let (d, rows) = crate::normal::decompose_schema(&schema, &report, how);
+            let out = render(&d, &opts.format, &opts.source, opts.marks(), opts.text_types, quote, opts.drop);
+            let order =
+                |name: &str| report.relations.iter().find(|r| r.relation == name).map(|r| r.columns.clone());
+            let rows = rows
+                .into_iter()
+                .map(|r| {
+                    let cols = order(&r.relation).unwrap_or_default();
+                    DecomposedRow {
+                        lost: r.decomposition.lost.iter().map(|l| l.text(&cols)).collect(),
+                        steps: r.decomposition.steps,
+                        complete: r.decomposition.complete,
+                        into: r.into,
+                        relation: r.relation,
+                    }
+                })
+                .collect();
+            (out, rows)
+        }
+        None => (
+            render(&schema, &opts.format, &opts.source, opts.marks(), opts.text_types, quote, opts.drop),
+            Vec::new(),
+        ),
+    };
     let decisions = schema
         .decisions
         .iter()
@@ -272,6 +348,65 @@ pub fn view(doc: &Document, opts: &Options) -> View {
         text: format!("Not enforced by the schema: {t}"),
         element_id: None,
     }));
+    let fd_text = |k: ElementKey| match doc.get(k).map(|e| &e.body) {
+        Some(crate::model::Body::Fd(f)) => f.text(),
+        _ => String::new(),
+    };
+    let normal: Vec<NormalRow> = report
+        .relations
+        .iter()
+        .map(|r| {
+            let order = &r.columns;
+            let cols = |c: &crate::normal::Cols| {
+                let mut v: Vec<&String> = c.iter().collect();
+                v.sort_by_key(|x| order.iter().position(|o| o == *x));
+                v.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+            };
+            let a = &r.analysis;
+            let next = match a.form {
+                crate::normal::NormalForm::First => "2NF",
+                crate::normal::NormalForm::Second => "3NF",
+                crate::normal::NormalForm::Third => "BCNF",
+                crate::normal::NormalForm::Bcnf => "",
+            };
+            NormalRow {
+                relation: r.relation.clone(),
+                columns: r.columns.clone(),
+                keys: a.keys.iter().map(cols).collect(),
+                written: r
+                    .written
+                    .iter()
+                    .map(|w| (w.dep.text(order), w.unenforced, w.node.clone(), w.fd))
+                    .collect(),
+                implied: r.implied.iter().map(|d| d.text(order)).collect(),
+                cover: a.cover.iter().map(|d| d.text(order)).collect(),
+                form: a.form.name(),
+                next,
+                breaking: a
+                    .breaking
+                    .iter()
+                    .map(|d| (d.text(order), crate::normalise::fd_of(&r.written, d)))
+                    .collect(),
+                rule: a.form.next_rule(),
+                keys_complete: a.keys_complete,
+            }
+        })
+        .collect();
+    for r in &report.relations {
+        for w in r.written.iter().filter(|w| w.unenforced) {
+            problems.push(ProblemRow {
+                severity: Severity::Hint,
+                text: format!(
+                    "Not enforced by the schema: {} in {} (only keys are declared)",
+                    w.dep.text(&r.columns),
+                    r.relation
+                ),
+                element_id: Some(w.node.clone()),
+            });
+        }
+    }
+    let unchecked =
+        report.unchecked.iter().map(|u| (fd_text(u.fd), u.node.clone(), u.reason.clone())).collect();
     let outdated = schema
         .outdated
         .iter()
@@ -292,6 +427,10 @@ pub fn view(doc: &Document, opts: &Options) -> View {
         issues: schema.issues.len(),
         relations: schema.relations.len(),
         types_shown: doc.types_shown(),
+        has_fds,
+        normal,
+        unchecked,
+        decomposed,
     }
 }
 

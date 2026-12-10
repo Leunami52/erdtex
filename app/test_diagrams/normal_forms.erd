@@ -1,0 +1,17 @@
+% Functional dependencies and normal forms (ROADMAP_FD.md): each relation one step short of the next form
+\entity{employee}(0,0){Employee}
+\attributes[anchor=north]{employee}{*EmpNo, Name, Zip, City}
+\fd{employee}{Zip -> City}
+\relationship{works}(4,0){works on}
+\entity{project}(8,0){Project}
+\attributes[anchor=north]{project}{*ProjNo, Title}
+\link{employee}{works}{n}
+\link{works}{project}{n}
+\attributes[anchor=south]{works}{Hours, EmpName}
+\fd{works}{EmpNo -> EmpName}
+\entity{address}(0,-5){Address}
+\attributes[anchor=north]{address}{*Street, *City, Zip}
+\fd{address}{Zip -> City}
+\entity{course}(8,-5){Course}
+\attributes[anchor=north]{course}{*No, +Title, Term}
+\fd{course}{Title -> Term}

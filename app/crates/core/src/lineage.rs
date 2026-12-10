@@ -81,7 +81,7 @@ pub fn label_of(doc: &Document, id: &str) -> String {
 }
 
 /// The direct supertypes of an element, with how it inherits from each.
-fn supertypes(doc: &Document, id: &str) -> Vec<(String, String)> {
+pub(crate) fn supertypes(doc: &Document, id: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     match doc.kind {
         Kind::Er => {
@@ -136,7 +136,7 @@ fn chains(doc: &Document, id: &str) -> Vec<Vec<Step>> {
 
 /// Whether a weak entity type depends through an existence dependency (E) only: every weak relationship
 /// linked to it by a double line is an E.
-fn existence_only(doc: &Document, entity: &str) -> bool {
+pub(crate) fn existence_only(doc: &Document, entity: &str) -> bool {
     let deps: Vec<&str> = doc
         .edges()
         .filter(|e| e.opts.is_on("double") && (e.src_id() == entity || e.dst_id() == entity))

@@ -13,6 +13,7 @@
   import Problems from "./components/panel/Problems.svelte";
   import Preferences from "./components/prefs/Preferences.svelte";
   import ConvertDialog from "./components/dialogs/ConvertDialog.svelte";
+  import NormaliseDialog from "./components/dialogs/NormaliseDialog.svelte";
   import ExportDialog from "./components/dialogs/ExportDialog.svelte";
   import ArrangeDialog from "./components/dialogs/ArrangeDialog.svelte";
   import ArrangeResult from "./components/dialogs/ArrangeResult.svelte";
@@ -91,6 +92,7 @@
     a_about: () => void about(),
     a_example_er: () => void app.openExample("er"),
     a_example_gsm: () => void app.openExample("gsm"),
+    a_example_fd: () => void app.openExample("fd"),
     a_save_packages: () => void import("./lib/latexPackages").then((m) => m.savePackages(app)),
   };
 
@@ -134,7 +136,11 @@
           {
             label: "Open Example",
             icon: "example",
-            items: [item("ER Diagram: a Music Festival", "a_example_er"), item("GSM Diagram: a Music Festival", "a_example_gsm")],
+            items: [
+              item("ER Diagram: a Music Festival", "a_example_er"),
+              item("GSM Diagram: a Music Festival", "a_example_gsm"),
+              item("ER Diagram: a Bicycle Workshop to Normalise", "a_example_fd"),
+            ],
           },
           "-",
           item("Save", "a_save"),
@@ -599,6 +605,9 @@
 {/if}
 {#if app.dialog === "convert"}
   <ConvertDialog {app} close={closeDialog} />
+{/if}
+{#if app.dialog === "normalise" && app.normaliseFd !== null}
+  <NormaliseDialog {app} fd={app.normaliseFd} close={closeDialog} />
 {/if}
 {#if app.textPage}
   {#await import("./components/dialogs/TextDialog.svelte") then m}

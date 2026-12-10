@@ -256,6 +256,8 @@ pub enum Field {
         severity: Severity,
         message: String,
         fix: Option<String>,
+        /// the fix is *Normalise…* with this FD: the page opens its preview instead
+        normalise: Option<ElementKey>,
     },
     Check {
         text: String,
@@ -311,8 +313,32 @@ pub enum Field {
     Attributes(Vec<AttrRow>),
     /// every attribute of an entity or object type, inherited ones with where they come from
     Lineage(Vec<LineageRow>),
+    /// an element's functional dependencies
+    Fds(FdField),
     /// read-only source text
     Code(String),
+}
+
+/// The functional dependencies of an element: `fd.<key>` edits one (empty removes it), `fd.add` adds
+/// one, `fd.remove.<key>` removes one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FdField {
+    pub rows: Vec<FdRow>,
+    /// the FDs that follow from keys (shown greyed, never written)
+    pub implied: Vec<String>,
+    /// the names it may use
+    pub names: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FdRow {
+    /// the `\fd` element
+    pub key: u64,
+    pub text: String,
+    /// the names that mean nothing usable here (unknown, ambiguous, multi-valued, derived)
+    pub bad: Vec<String>,
+    /// what is wrong with it as a whole (no arrow, a side without names), else empty
+    pub malformed: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -564,6 +590,9 @@ fn element_form(ed: &mut Editor, key: ElementKey, f: &mut Form) {
             if crate::lineage::eligible(ed.doc(), &n.id) {
                 lineage_rows(ed.doc(), &n.id, &mut tail);
             }
+            if crate::fd::holder(ed.doc(), &n.id).is_some() {
+                fd_rows(ed.doc(), &n.id, &mut tail);
+            }
         }
         Body::Edge(e) => {
             f.title = type_name(ed.doc().kind, &e.command, &e.opts);
@@ -610,6 +639,7 @@ fn element_form(ed: &mut Editor, key: ElementKey, f: &mut Form) {
             f.row("", "", Field::Code(r.raw.clone()));
         }
         Body::Setup(_) => f.title = "Setup".into(),
+        Body::Fd(_) => f.title = "Functional dependency".into(),
         Body::Grid(_) => f.title = "Grid".into(),
     }
     let problems: Vec<rules::Problem> =
@@ -622,6 +652,7 @@ fn element_form(ed: &mut Editor, key: ElementKey, f: &mut Form) {
                 severity: p.severity,
                 message: p.message.clone(),
                 fix: p.fix.as_ref().map(|x| x.title.clone()),
+                normalise: p.fix.as_ref().and_then(rules::Fix::normalise),
             },
         );
     }
@@ -658,6 +689,55 @@ fn type_name(kind: Kind, command: &str, opts: &Options) -> String {
 }
 
 /// All attributes of an entity or object type, its own and the inherited ones (at the bottom).
+fn fd_rows(doc: &Document, id: &str, tail: &mut Form) {
+    let rows = crate::fd::of_element(doc, id)
+        .into_iter()
+        .map(|(k, f)| {
+            let c = crate::fd::check(doc, k, f);
+            let mut bad = c.unknown.clone();
+            bad.extend(c.ambiguous.iter().map(|a| a.0.clone()));
+            bad.extend(c.excluded.iter().map(|a| a.0.clone()));
+            FdRow { key: k.0, text: f.text(), bad, malformed: c.malformed().unwrap_or("").to_string() }
+        })
+        .collect();
+    let names = crate::fd::scope(doc, id).map(|s| s.names()).unwrap_or_default();
+    let field = FdField { rows, implied: crate::fd::implied(doc, id), names };
+    tail.row("fds", "Functional dependencies:", Field::Fds(field));
+}
+
+/// `fd.add`, `fd.<key>`, `fd.remove.<key>` (see `FdField`).
+fn set_fd(ed: &mut Editor, node: &str, rest: &str, value: &str) -> Outcome {
+    let text = strip(value).to_string();
+    let parse = |s: &str| s.parse::<u64>().ok().map(ElementKey);
+    if rest == "add" {
+        if text.is_empty() {
+            return Outcome::Done;
+        }
+        let at = crate::fd::insert_index(ed.doc(), node);
+        let fd = crate::model::Fd::parse(node, &text, crate::model::Options::new());
+        ed.apply("Add functional dependency", |ed| {
+            ed.session_mut().doc_mut().insert(at, Body::Fd(fd));
+        });
+        return Outcome::Done;
+    }
+    let (k, remove) = match rest.strip_prefix("remove.") {
+        Some(k) => (parse(k), true),
+        None => (parse(rest), text.is_empty()),
+    };
+    let Some(k) = k else { return Outcome::Done };
+    let Some(Body::Fd(old)) = ed.doc().get(k).map(|e| e.body.clone()) else { return Outcome::Done };
+    if remove {
+        ed.apply("Remove functional dependency", |ed| ed.session_mut().doc_mut().remove(k));
+        return Outcome::Done;
+    }
+    let new = crate::model::Fd::parse(&old.node, &text, old.opts.clone());
+    if new.text() == old.text() {
+        return Outcome::Done;
+    }
+    change(ed, k, "Edit functional dependency", |body| *body = Body::Fd(new));
+    Outcome::Done
+}
+
 fn lineage_rows(doc: &Document, id: &str, tail: &mut Form) {
     let attrs = crate::lineage::all_attributes(doc, id);
     let one_line =
@@ -1442,6 +1522,10 @@ pub fn set(ed: &mut Editor, id: &str, value: &str, confirmed: bool) -> Outcome {
     if let Some(rest) = id.strip_prefix("attr.") {
         return set_attribute(ed, key, rest, value);
     }
+    if let Some(rest) = id.strip_prefix("fd.") {
+        let Some(node) = el.id().map(str::to_string) else { return Outcome::Done };
+        return set_fd(ed, &node, rest, value);
+    }
     if let Some(k) = id.strip_prefix("opt:") {
         let label = match k {
             "color" | "fill" => "Change colour",
@@ -1779,6 +1863,7 @@ fn set_notation(ed: &mut Editor, target: &str, confirmed: bool) -> Outcome {
 
 fn set_label(ed: &mut Editor, key: ElementKey, text: &str) {
     let tex = lines_to_tex(text);
+    let before = ed.doc().clone();
     ed.apply("Edit label", |ed| {
         let doc = ed.session_mut().doc_mut();
         let mut rename = None;
@@ -1804,6 +1889,8 @@ fn set_label(ed: &mut Editor, key: ElementKey, text: &str) {
                 let _ = doc.rename(key, &new);
             }
         }
+        // a Chen attribute or an attribute line renamed: its FDs follow
+        crate::fd::follow_renames(&before, doc, key);
     });
 }
 
@@ -1976,12 +2063,19 @@ fn set_attribute(ed: &mut Editor, key: ElementKey, rest: &str, value: &str) -> O
     let mut flat: Vec<(AttrItem, usize)> =
         flatten_items(&t.items).into_iter().map(|(i, d)| (i.clone(), d)).collect();
     let k = usize::try_from(row).ok().filter(|k| *k < flat.len());
+    // with the FDs that name a renamed attribute (one step)
     let save = |ed: &mut Editor, label: &str, flat: Vec<(AttrItem, usize)>| {
         let items = nest_items(flat);
-        change(ed, key, label, |body| {
-            if let Body::Attributes(t) = body {
-                t.items = items;
+        let before = ed.doc().clone();
+        ed.apply(label, |ed| {
+            let doc = ed.session_mut().doc_mut();
+            if let Some(el) = doc.get_mut(key) {
+                if let Body::Attributes(t) = &mut el.body {
+                    t.items = items;
+                }
+                el.touch();
             }
+            crate::fd::follow_renames(&before, doc, key);
         });
     };
     match (what, k) {

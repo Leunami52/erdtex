@@ -7,8 +7,8 @@
 use std::collections::BTreeSet;
 
 use crate::model::{
-    AttrItem, AttributeTree, Body, Coord, Edge, Element, ElementKey, Generalisation, Grid, Meta, Node, Note,
-    Options, Point, Raw, Setup, Subdomain, parse_coord_list,
+    AttrItem, AttributeTree, Body, Coord, Edge, Element, ElementKey, Fd, Generalisation, Grid, Meta, Node,
+    Note, Options, Point, Raw, Setup, Subdomain, parse_coord_list,
 };
 use crate::texscan::{Arg, ParseError, Scanner, split_items, strip_braces};
 use crate::text::{slice, strip};
@@ -62,6 +62,8 @@ pub enum ElementType {
     Generalisation,
     Edge,
     Attributes,
+    /// a functional dependency
+    Fd,
     Point,
     Note,
     Subdomain,
@@ -89,6 +91,7 @@ pub const COMMON_COMMANDS: &[CommandSpec] = &[
     spec("subdomain", "Omm", ElementType::Subdomain),
     spec("grid", "rr", ElementType::Grid),
     spec("setup", "m", ElementType::Setup),
+    spec("fd", "Omm", ElementType::Fd),
 ];
 
 pub const ER_COMMANDS: &[CommandSpec] = &[
@@ -438,6 +441,7 @@ impl Document {
                 let gone = match &e.body {
                     Body::Edge(edge) => edge.src_id() == ident || edge.dst_id() == ident,
                     Body::Attributes(t) => t.node == ident,
+                    Body::Fd(f) => f.node == ident,
                     _ => false,
                 };
                 if gone {
@@ -491,6 +495,10 @@ impl Document {
                 }
                 Body::Attributes(t) if t.node == old => {
                     t.node = new_id.to_string();
+                    changed = true;
+                }
+                Body::Fd(f) if f.node == old => {
+                    f.node = new_id.to_string();
                     changed = true;
                 }
                 Body::Node(Node { generalisation: Some(g), .. }) => {
@@ -611,6 +619,7 @@ fn build(spec: &CommandSpec, a: &[Option<&str>]) -> Result<Body, crate::model::I
         ElementType::Attributes => {
             Body::Attributes(AttributeTree { opts: opts(0), node: id(1), items: parse_items(text(2))? })
         }
+        ElementType::Fd => Body::Fd(Fd::parse(&id(1), text(2), opts(0))),
         ElementType::Point => Body::Point(Point { id: id(0), pos: coord(1) }),
         ElementType::Note => Body::Note(Note { opts: opts(0), pos: coord(1), content: text(2).to_string() }),
         ElementType::Subdomain => Body::Subdomain(Subdomain {

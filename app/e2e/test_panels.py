@@ -453,6 +453,40 @@ def associative(u: Panels):
     check(r"\relationship[associative]{works}" in u.text(), "its fix makes 'works on' associative")
 
 
+def functional_dependencies(u: Panels):
+    """The Element pane's functional dependencies: added, marked, edited, removed; implied ones greyed."""
+    u.load(r"\entity{e}(0,0){Employee}\attributes{e}{*EmpNo, Name, Zip, City}\fd{e}{Zip -> City}")
+    u.d.call("window.__erdtex.select(['e'])")
+    u.d.frames(3)
+    fds = lambda: u.d.js("return [...document.querySelectorAll('[data-testid=fds] input[data-fd]')].map(i => [i.dataset.fd, i.value, i.parentElement.classList.contains('bad')])")  # noqa: E731
+    implied = u.d.js("return [...document.querySelectorAll('[data-testid=fds] .implied')].map(d => d.textContent)")
+    check(len(fds()) == 1 and fds()[0][1] == "Zip -> City", f"the entity type's FD in its pane ({fds()})")
+    check(any("EmpNo → Name, Zip, City" in t for t in implied), f"the key's FD greyed ({implied})")
+    u.d.js("document.querySelector('[data-testid=fd-add]').focus()")
+    u.d.type("Name -> Bogus\n")
+    u.d.frames(3)
+    check(r"\fd{e}{Name -> Bogus}" in u.text(), "typed and Enter: added after the others")
+    new = [f for f in fds() if f[1] == "Name -> Bogus"]
+    check(len(new) == 1 and new[0][2], f"its unknown name marked ({fds()})")
+    u.d.js(f"document.querySelector('[data-fd=\"{new[0][0]}\"]').focus()")
+    u.keys("Control", "a")
+    u.d.type("Name -> City\n")
+    u.d.frames(3)
+    check(r"\fd{e}{Name -> City}" in u.text() and "Bogus" not in u.text(), "edited in place")
+    u.press_css(f"[data-remove-fd='{new[0][0]}']")
+    check("Name -> City" not in u.text(), "× removes it")
+    u.keys("Control", "z")
+    check("Name -> City" in u.text(), "Ctrl+Z brings it back")
+    # the hint's fix in the pane opens the preview of Normalise…, it doesn't change the diagram at once
+    before = u.text()
+    u.d.js("[...document.querySelectorAll('[data-type=problem] button')].find(b => b.textContent === 'Normalise…').click()")
+    u.d.frames(3)
+    shown = u.d.js("return !!document.querySelector('[data-testid=normalise]')")
+    check(shown and u.text() == before, "Normalise… in the pane opens its preview")
+    u.keys("Escape")
+    u.d.frames(2)
+
+
 def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix="erdtex-panels-"))
     d = Driver(APP, {"ERDTEX_CONFIG_DIR": str(tmp), "ERDTEX_PRIVATE_CLIPBOARD": "1"})
@@ -460,7 +494,7 @@ def main() -> int:
     t0 = time.time()
     try:
         d.frames(3)
-        for part in (after_placing, typing, elsewhere, attribute_lists, element_fields, label_field, problems_panel, add_list_key, all_attributes, associative):
+        for part in (after_placing, typing, elsewhere, attribute_lists, element_fields, label_field, problems_panel, add_list_key, all_attributes, associative, functional_dependencies):
             print(f"-- {part.__name__}")
             part(u)
     finally:

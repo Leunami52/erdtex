@@ -103,8 +103,22 @@ pub struct Column {
     pub check: Option<String>,
     /// a candidate key with the other columns of the same group: `owner/group`
     pub group: Option<String>,
+    /// the attribute it holds (a foreign key: the key attribute it refers to), for the functional
+    /// dependencies; None for flags, categories, surrogates and values
+    pub source: Option<AttrSource>,
+    /// an attribute merged with a foreign key to the same name: the key attribute it refers to too
+    pub merged: Option<AttrSource>,
+    /// foreign keys: the role of the side they stand for (empty without one)
+    pub role: String,
     /// stays the same while the column is renamed and moved
     pub(crate) uid: usize,
+}
+
+/// An attribute of the diagram: `name` (plain text) of element `owner`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct AttrSource {
+    pub owner: String,
+    pub name: String,
 }
 
 /// What a relation was made from.

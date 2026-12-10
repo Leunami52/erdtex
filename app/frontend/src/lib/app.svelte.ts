@@ -165,6 +165,8 @@ export class App {
   textPage = $state<{ title: string; markdown: string } | null>(null);
   /** the Relational Schema / SQL window is open (it doesn't block the window) */
   relational = $state(false);
+  /** the functional dependency Normalise… shows (dialog "normalise") */
+  normaliseFd = $state<number | null>(null);
   /** for tests: the path the next save dialog answers with */
   nextSavePath: string | null = null;
   /** Open Recent: diagrams only, the newest first */
@@ -568,6 +570,12 @@ export class App {
     this.ruleBook = { open: true, rule: id };
   }
 
+  /** Opens Normalise… for a functional dependency (its element key). */
+  openNormalise(fd: number): void {
+    this.normaliseFd = fd;
+    this.dialog = "normalise";
+  }
+
   /** The row of an attribute list to show once it is selected (opened from an entity's list of all its
    * attributes) */
   attributeRow = $state<number | null>(null);
@@ -695,10 +703,11 @@ export class App {
     this.select(tab);
   }
 
-  /** File → Open Example: the sample diagram of a kind, in a tab of its own, not yet saved anywhere. */
-  async openExample(kind: Kind): Promise<void> {
+  /** File → Open Example: a sample diagram, in a tab of its own, not yet saved anywhere. */
+  async openExample(which: "er" | "gsm" | "fd"): Promise<void> {
     const { EXAMPLES } = await import("./examples");
-    const sample = EXAMPLES[kind];
+    const sample = EXAMPLES[which];
+    const kind = sample.kind;
     const open = this.tabs.find((t) => t.example && t.path === null && t.suggested === sample.name && !t.modified);
     if (open) return this.select(open);
     const d = new Diagram(sample.text, kind);

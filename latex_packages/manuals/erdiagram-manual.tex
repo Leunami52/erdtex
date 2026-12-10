@@ -33,7 +33,7 @@
 \newcommand\opt[1]{\texttt{[}#1\texttt{]}}
 
 \title{\textbf{erdiagram} --- ER diagrams for \LaTeX\\[2pt]
-  \large with n-notation, min-max cardinalities or crow's foot symbols, version 3.2.0}
+  \large with n-notation, min-max cardinalities or crow's foot symbols, version 3.3.0}
 \author{Leunami52}
 \date{2026-12-10}
 
@@ -85,6 +85,14 @@ optional position $(x,y)$ is a TikZ coordinate (in cm) and the
 \meta{label} is what is printed. Options are \texttt{key=value} pairs;
 options the package does not know are passed on to TikZ, so everything
 TikZ offers is still available.
+
+% =====================================================================
+\section{New in version 3.3}
+
+\begin{itemize}
+\item Functional dependencies, \verb|\fd{employee}{Zip -> City}|, for the normal forms of the desktop
+  editor; never drawn (section~\ref{sec:fd}).
+\end{itemize}
 
 % =====================================================================
 \section{New in version 3.2}
@@ -559,6 +567,23 @@ needs the space before it. In an oval, these are the options \texttt{required}, 
 \end{erdiagram}
 \end{example}
 
+\subsection{Functional dependencies}\label{sec:fd}
+
+A functional dependency says that rows which agree on some attributes agree on others too: the same zip
+code, the same city. The desktop editor works out the normal forms of the relational schema from them
+and offers to normalise it; the package draws nothing, so they can stay in a diagram for print:
+
+\begin{center}
+\verb|\fd{employee}{Zip -> City}|\qquad \verb|\fd{works}{EmpNo, ProjNo -> Hours}|
+\end{center}
+
+The first argument is the entity type or relationship type, the second its attributes' names, as in the
+attribute list without the marks, with \verb|->| (or \verb|→|) between the determinant and what it
+determines. A relationship type may also name the keys of the entity types taking part, written
+\verb|Employee.EmpNo| where two of them have the same name. With rule warnings on (section~\ref{sec:rules}),
+an FD of an unknown element, or of something that is no entity or relationship type, is reported; the
+names are checked by the desktop editor.
+
 \subsection{Keys of weak entity types}
 
 The key of a weak entity type is only unique together with its owner, and is
@@ -1011,7 +1036,8 @@ end-of-diagram checks, with the environment option
 \item a relationship connected to fewer than two nodes;
 \item an IS\_A without subtypes;
 \item a weak entity that is not linked to a weak (E/Id) relationship;
-\item a double line anywhere but between a weak relationship and a weak entity.
+\item a double line anywhere but between a weak relationship and a weak entity;
+\item a functional dependency of an unknown element, or of one that is no entity or relationship type.
 \end{itemize}
 
 The desktop editor checks all of this and more, such as missing roles on recursive relationships

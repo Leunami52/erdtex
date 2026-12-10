@@ -46,6 +46,27 @@
     issues: number;
     summary: string;
     typesShown: boolean;
+    /** the diagram has functional dependencies: the Normal forms tab shows */
+    hasFds: boolean;
+    normal: NormalRow[];
+    unchecked: { text: string; element: string; reason: string }[];
+    /** the output decomposed: what became of each relation with written FDs */
+    decomposed: { relation: string; into: string[]; steps: string[]; lost: string[]; complete: boolean }[];
+  }
+  interface NormalRow {
+    relation: string;
+    columns: string[];
+    keys: string[];
+    written: { text: string; unenforced: boolean; element: string; fd: number }[];
+    implied: string[];
+    cover: string[];
+    form: string;
+    /** the next normal form, empty in BCNF */
+    next: string;
+    /** with the functional dependency whose Normalise… cures it */
+    breaking: { text: string; fd: number | null }[];
+    rule: string;
+    keysComplete: boolean;
   }
 
   const FORMATS: [string, string][] = [
@@ -70,7 +91,9 @@
     quote: s["rm/quote_all"] === "true",
     drop: s["rm/drop"] === "true",
   });
-  let page = $state<"decisions" | "types" | "problems">("decisions");
+  let page = $state<"decisions" | "types" | "normal" | "problems">("decisions");
+  /** the output decomposed (a preview, not the diagram): "", "3nf" or "bcnf" */
+  let decomposition = $state("");
   let showMinor = $state(false);
   let summary = $state("");
   const presets = type_presets();
@@ -79,7 +102,7 @@
     const t = app.current;
     void t.version;
     return JSON.parse(
-      t.diagram.relational(o.format, o.rel, o.fk, o.marks, o.types, o.quote, o.drop, t.path ? baseName(t.path) : ""),
+      t.diagram.relational(o.format, o.rel, o.fk, o.marks, o.types, o.quote, o.drop, t.path ? baseName(t.path) : "", decomposition),
     ) as RmView;
   });
   const majors = $derived(v.decisions.filter((d) => !d.minor));
@@ -175,6 +198,7 @@
       <div class="tabs" role="tablist">
         <button role="tab" aria-selected={page === "decisions"} class:on={page === "decisions"} onclick={() => (page = "decisions")}>Decisions ({majors.length})</button>
         <button role="tab" aria-selected={page === "types"} class:on={page === "types"} onclick={() => (page = "types")}>Data types</button>
+        {#if v.hasFds}<button role="tab" aria-selected={page === "normal"} class:on={page === "normal"} onclick={() => (page = "normal")} data-testid="rm-normal-tab">Normal forms</button>{/if}
         <button role="tab" aria-selected={page === "problems"} class:on={page === "problems"} onclick={() => (page = "problems")}>{v.issues ? `Problems (${v.issues})` : "Problems"}</button>
       </div>
       <div class="page" data-testid="rm-page">
@@ -231,6 +255,69 @@
             <button disabled={!v.types.some((r) => r.guessed)} title="Write all guessed types into the diagram" onclick={() => app.edit((x) => x.rm_store_guesses())}>Store guessed types</button>
             <span class="grow"></span>
             <label><input type="checkbox" checked={v.typesShown} onchange={(e) => { const on = e.currentTarget.checked; app.edit((x) => x.set_types_shown(on)); }} /> Show data types in the diagram</label>
+          </div>
+        {:else if page === "normal" && v.hasFds}
+          <div data-testid="rm-normal">
+            <div class="row decomp">
+              <label for="rm-decomp">Output</label>
+              <select id="rm-decomp" value={decomposition} onchange={(e) => (decomposition = e.currentTarget.value)} data-testid="rm-decomposition">
+                <option value="">The schema of the diagram</option>
+                <option value="3nf">3NF synthesis of each relation with FDs (a preview)</option>
+                <option value="bcnf">BCNF decomposition of each relation with FDs (a preview)</option>
+              </select>
+              <button class="rule" title="Open rule NF-12 in the rule books" onclick={() => app.openRule("NF-12")}>NF-12</button>
+            </div>
+            {#if decomposition}
+              <fieldset class="decision" data-testid="rm-decomposed">
+                <legend>{decomposition === "bcnf" ? "BCNF decomposition" : "3NF synthesis"}: the output on the right, not applied to the diagram</legend>
+                {#each v.decomposed as d}
+                  <div class="nf-head"><b>{d.relation}</b> {d.into.length > 1 ? `→ ${d.into.join(", ")}` : "stays as it is"}</div>
+                  {#each d.steps as st}<div class="nf-row implied"><span></span><span>{st}</span></div>{/each}
+                  {#if d.lost.length}<div class="nf-row breaking" data-testid="rm-lost"><span></span><span>Lost (no relation keeps it): {d.lost.join("; ")}</span></div>{/if}
+                  {#if !d.complete}<div class="nf-row"><span></span><span>Too many columns: a part wasn't searched to the end.</span></div>{/if}
+                {/each}
+              </fieldset>
+            {/if}
+            {#each v.normal as r}
+              <fieldset class="decision nf" data-relation={r.relation}>
+                <legend>
+                  <b>{r.relation}</b> ({r.columns.join(", ")}):
+                  <b class="nf-form" data-form={r.form}>{r.form}</b>{#if r.next}, not {r.next}
+                    <button class="rule" title="Open rule {r.rule} in the rule books" onclick={() => app.openRule(r.rule)} data-rule={r.rule}>{r.rule}</button>
+                  {/if}
+                </legend>
+                <div class="nf-row"><span class="nf-label">Keys</span><span>{#each r.keys as k, i}{i ? "; " : ""}({k}){/each}{r.keysComplete ? "" : " … (the search stopped at its limit)"}</span></div>
+                <div class="nf-row">
+                  <span class="nf-label">Written</span>
+                  <span>
+                    {#each r.written as w}
+                      <button class="fd" class:unenforced={w.unenforced} title={w.unenforced ? "Not enforced by the schema: no key declares it" : "Enforced by a key"} ondblclick={() => app.edit((x) => x.select_ids([w.element]))} data-fd={w.text}>{w.text}</button
+                      >{#if w.unenforced && !r.breaking.some((b) => b.fd === w.fd)}<button class="small" title="What curing it would change, before it changes anything" onclick={() => app.openNormalise(w.fd)} data-normalise={w.fd}>Normalise…</button>{/if}
+                    {/each}
+                  </span>
+                </div>
+                <div class="nf-row implied"><span class="nf-label">From keys</span><span>{r.implied.join("; ")}</span></div>
+                <div class="nf-row"><span class="nf-label">Minimal cover</span><span>{r.cover.join("; ")}</span></div>
+                {#if r.breaking.length}
+                  <div class="nf-row breaking">
+                    <span class="nf-label">Breaks {r.next}</span>
+                    <span data-testid="rm-breaking">
+                      {#each r.breaking as b, i}{i ? "; " : ""}{b.text}{#if b.fd !== null}
+                          <button class="small" title="What curing it would change, before it changes anything" onclick={() => app.openNormalise(b.fd!)} data-normalise={b.fd}>Normalise…</button>{/if}{/each}
+                    </span>
+                  </div>
+                {/if}
+              </fieldset>
+            {/each}
+            {#if v.unchecked.length}
+              <fieldset class="decision outdated" data-testid="rm-unchecked">
+                <legend>Not checked <button class="rule" title="Open rule NF-7 in the rule books" onclick={() => app.openRule("NF-7")}>NF-7</button></legend>
+                {#each v.unchecked as u}
+                  <div class="outdated-row"><button class="fd" ondblclick={() => app.edit((x) => x.select_ids([u.element]))}>{u.text}</button><span>{u.reason}</span></div>
+                {/each}
+              </fieldset>
+            {/if}
+            {#if !v.normal.length && !v.unchecked.length}<p>No functional dependency is on a relation.</p>{/if}
           </div>
         {:else}
           <ul class="problems" data-testid="rm-problems">
@@ -455,6 +542,44 @@
     width: 100%;
     text-align: left;
     margin: 4px 0;
+  }
+  .small {
+    font-size: 11px;
+    padding: 0 6px;
+    margin: 0 6px 0 2px;
+  }
+  .decomp {
+    margin: 0 0 6px;
+  }
+  .nf-head {
+    margin: 4px 4px 2px;
+    user-select: text;
+  }
+  .nf-row {
+    display: grid;
+    grid-template-columns: 110px 1fr;
+    gap: 6px;
+    margin: 2px 4px;
+    user-select: text;
+  }
+  .nf-label {
+    color: var(--disabled);
+  }
+  .implied {
+    opacity: 0.7;
+  }
+  .breaking {
+    color: var(--highlight);
+  }
+  .fd {
+    font: inherit;
+    background: none !important;
+    border: 0 !important;
+    padding: 0 6px 0 0;
+    cursor: default;
+  }
+  .fd.unenforced {
+    text-decoration: underline dotted;
   }
   .types {
     width: 100%;

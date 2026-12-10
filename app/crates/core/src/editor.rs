@@ -283,6 +283,7 @@ fn type_name(b: &Body) -> &'static str {
         Body::Point(_) => "Point",
         Body::Edge(_) => "Edge",
         Body::Attributes(_) => "AttributeTree",
+        Body::Fd(_) => "Fd",
         Body::Note(_) => "Note",
         Body::Subdomain(_) => "Subdomain",
         Body::Grid(_) => "Grid",
@@ -1679,6 +1680,7 @@ impl Editor {
                 let dangling = match &el.body {
                     Body::Edge(e) => ids.contains(e.src_id()) || ids.contains(e.dst_id()),
                     Body::Attributes(t) => ids.contains(&t.node),
+                    Body::Fd(f) => ids.contains(&f.node),
                     Body::Node(n) => {
                         n.generalisation.as_ref().is_some_and(|g| ids.contains(endpoint_id(&g.supertype)))
                             || n.opts.get("of").is_some_and(|o| ids.contains(o))
@@ -1730,6 +1732,7 @@ impl Editor {
                 sel.contains(&el.key)
                     || match &el.body {
                         Body::Attributes(t) => ids.contains(&t.node),
+                        Body::Fd(f) => ids.contains(&f.node),
                         Body::Edge(e) => ids.contains(e.src_id()) && ids.contains(e.dst_id()),
                         _ => false,
                     }
@@ -1738,6 +1741,7 @@ impl Editor {
                 // nothing whose ends are not part of the copy
                 Body::Edge(e) => ids.contains(e.src_id()) && ids.contains(e.dst_id()),
                 Body::Attributes(t) => ids.contains(&t.node),
+                Body::Fd(f) => ids.contains(&f.node),
                 Body::Node(n) => {
                     n.generalisation.as_ref().is_none_or(|g| ids.contains(endpoint_id(&g.supertype)))
                 }
@@ -1806,6 +1810,7 @@ impl Editor {
         bodies.retain(|b| match b {
             Body::Edge(e) => known.contains(e.src_id()) && known.contains(e.dst_id()),
             Body::Attributes(t) => known.contains(&t.node),
+            Body::Fd(f) => known.contains(&f.node),
             _ => true,
         });
         let left_out = before - bodies.len();
@@ -1880,6 +1885,7 @@ impl Editor {
                     Body::Attributes(t) => {
                         t.node = rename.get(&t.node).cloned().unwrap_or_else(|| t.node.clone())
                     }
+                    Body::Fd(f) => f.node = rename.get(&f.node).cloned().unwrap_or_else(|| f.node.clone()),
                     Body::Note(n) => n.pos = n.pos.as_ref().map(mv),
                     Body::Subdomain(s) => {
                         s.points = s

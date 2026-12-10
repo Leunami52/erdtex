@@ -37,7 +37,7 @@ def main() -> int:
         d.frames(6)
         check(u.shown("[data-testid=rulebook]"), "Help → Rule Books… opens the window")
         books = js("return [...document.querySelectorAll('[data-testid=rulebook] .book')].map(b => b.textContent.replace(/^[▸▾]/, ''))")
-        check(books[:6] == ["Modelling ER", "Modelling GSM", "Drawing", "GSM → ER", "ER → Relational", "Notations"], f"the books ({books})")
+        check(books[:7] == ["Modelling ER", "Modelling GSM", "Drawing", "GSM → ER", "ER → Relational", "Normalisation", "Notations"], f"the books ({books})")
         title = js("return document.querySelector('[data-testid=rulebook-page] h2')?.textContent")
         check(title == "Modelling ER", f"it starts with the first book's introduction ({title!r})")
         # the books are collapsed; a click on one lists its rules

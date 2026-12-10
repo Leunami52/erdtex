@@ -11,6 +11,7 @@
   import ColorField from "./ColorField.svelte";
   import LabelField from "./LabelField.svelte";
   import LineageTable from "./LineageTable.svelte";
+  import FdList from "./FdList.svelte";
 
   let { app, tab }: { app: App; tab: Tab } = $props();
   let box: HTMLDivElement;
@@ -79,7 +80,7 @@
   };
 
   /** Rows without a label: ticks sit in the field column, the rest spans the panel. */
-  const spans = (r: Row) => (!r.label && r.type !== "check") || r.type === "lineage";
+  const spans = (r: Row) => (!r.label && r.type !== "check") || r.type === "lineage" || r.type === "fds";
   const nextKeys = $derived(display(app.bindings?.keys.get("next attribute") ?? ""));
   /** buttons that are commands too: their shortcut is shown on them */
   const BUTTON_COMMANDS: Record<string, string> = { "add-tree": "a_add_attributes" };
@@ -111,7 +112,7 @@
         {:else if r.type === "problem"}
           <div class="problem">
             <span><b style:color={SEVERITY_COLORS[r.severity]}>{r.severity[0].toUpperCase() + r.severity.slice(1)}:</b> {r.message}</span>
-            {#if r.fix}<button onclick={() => set(r.id, "")}>{r.fix}</button>{/if}
+            {#if r.fix}<button onclick={() => (r.normalise !== null ? app.openNormalise(r.normalise) : set(r.id, ""))}>{r.fix}</button>{/if}
           </div>
         {:else if r.type === "check"}
           <label class="check" title={r.tip}>
@@ -185,6 +186,9 @@
         {:else if r.type === "lineage"}
           <div class="label lineage">{r.label.replace("\n", " ")}</div>
           <LineageTable rows={r.rows} open={(t) => app.gotoAttribute(t)} />
+        {:else if r.type === "fds"}
+          <div class="label lineage">{r.label}</div>
+          <FdList rows={r.rows} implied={r.implied} names={r.names} {set} />
         {:else if r.type === "code"}
           <textarea class="code" readonly value={r.text}></textarea>
         {/if}
@@ -196,7 +200,8 @@
 
 <style>
   .properties {
-    padding: 6px 8px 12px;
+    /* on the right, room for an overlay scrollbar (WebKitGTK), which would take clicks on the buttons there */
+    padding: 6px 16px 12px 8px;
   }
   h3 {
     font-size: 13px;

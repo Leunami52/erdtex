@@ -62,6 +62,13 @@ pub enum FixAction {
     MakeAssociative(String),
     /// this option of the element goes (a stored choice that no longer applies)
     RemoveOption(String),
+    /// this element goes (a functional dependency)
+    RemoveElement(ElementKey),
+    /// this name goes from this functional dependency
+    RemoveFdName(ElementKey, String),
+    /// *Normalise…* with this functional dependency: the page shows the plan first (normalise.rs);
+    /// applied directly, with the default names; never by *Fix all*
+    Normalise(ElementKey),
 }
 
 /// A button that solves a problem.
@@ -94,6 +101,19 @@ impl Fix {
             FixAction::MakeNormal => make_normal(doc, element),
             FixAction::MakeAssociative(id) => set_associative(doc, id, true),
             FixAction::RemoveOption(k) => remove_option(doc, element, k),
+            FixAction::RemoveElement(k) => doc.remove(*k),
+            FixAction::RemoveFdName(k, n) => crate::fd::remove_name(doc, *k, n),
+            FixAction::Normalise(k) => {
+                crate::normalise::apply(doc, *k, None, None);
+            }
+        }
+    }
+
+    /// The FD of a *Normalise…* fix, which opens its preview rather than changing the diagram at once.
+    pub fn normalise(&self) -> Option<ElementKey> {
+        match self.action {
+            FixAction::Normalise(k) => Some(k),
+            _ => None,
         }
     }
 }
@@ -500,7 +520,9 @@ pub fn check(doc: &Document) -> Vec<Problem> {
             );
         }
     }
+    check_fds(doc, &mut out);
     if doc.kind == Kind::Er {
+        check_normal_forms(doc, &mut out);
         check_er(doc, &mut out);
     } else {
         check_gsm(doc, &mut out);
@@ -510,6 +532,107 @@ pub fn check(doc: &Document) -> Vec<Problem> {
     let mut problems = out.0;
     problems.sort_by_key(|p| (p.severity, index.get(&p.element).copied().unwrap_or(0)));
     problems
+}
+
+/// Functional dependencies (ER-45 to ER-48, GSM-13), reported at their element (else at themselves),
+/// the fixes acting on the `\fd`.
+fn check_fds(doc: &Document, out: &mut Problems) {
+    for c in crate::fd::check_all(doc) {
+        let at = doc.by_id(&c.fd.node).map_or(c.key, |e| e.key);
+        let text = c.fd.text();
+        let remove = || Fix::new(format!("Remove the FD {text}"), FixAction::RemoveElement(c.key));
+        // a name can go if both sides keep one
+        let drop_name = |n: &str| {
+            let left =
+                |side: &[String]| side.iter().filter(|x| crate::fd::norm(x) != crate::fd::norm(n)).count();
+            if left(&c.fd.lhs) > 0 && left(&c.fd.rhs) > 0 {
+                Fix::new(format!("Remove '{n}' from the FD"), FixAction::RemoveFdName(c.key, n.to_string()))
+            } else {
+                remove()
+            }
+        };
+        if c.holder.is_none() {
+            let what = if doc.by_id(&c.fd.node).is_some() {
+                "an element that can't have functional dependencies"
+            } else {
+                "an unknown element"
+            };
+            let msg = format!("the FD {text} belongs to {what} ('{}')", c.fd.node);
+            out.rule(by_kind(doc, "ER-48", "GSM-13"), at, Severity::Error, msg, remove());
+            continue;
+        }
+        if let Some(why) = c.malformed() {
+            out.rule(
+                by_kind(doc, "ER-48", "GSM-13"),
+                at,
+                Severity::Error,
+                format!("the FD {text}: {why}"),
+                remove(),
+            );
+            continue;
+        }
+        for (n, why) in &c.excluded {
+            let msg =
+                format!("the FD {text} names the {why} attribute '{n}', which is no column of the relation");
+            out.rule(by_kind(doc, "ER-45", "GSM-13"), at, Severity::Warning, msg, drop_name(n));
+        }
+        for n in &c.unknown {
+            let msg = format!("the FD {text} names '{n}', which isn't an attribute here");
+            out.rule(by_kind(doc, "ER-46", "GSM-13"), at, Severity::Warning, msg, drop_name(n));
+        }
+        for (n, q) in &c.ambiguous {
+            let msg = if q.is_empty() {
+                format!("the FD {text}: '{n}' is the key of more than one side; give the sides roles")
+            } else {
+                format!("the FD {text}: '{n}' is the key of more than one side; write {}", q.join(" or "))
+            };
+            out.rule(by_kind(doc, "ER-46", "GSM-13"), at, Severity::Warning, msg, None);
+        }
+        if c.trivial() {
+            let msg = format!("the FD {text} is trivial: what it determines is part of its determinant");
+            out.rule(by_kind(doc, "ER-47", "GSM-13"), at, Severity::Hint, msg, remove());
+        }
+    }
+}
+
+/// The normal forms of the relations with written FDs (NF-4 to NF-7): each dependency that breaks the
+/// next normal form, at the element of the FD that says it (else of the relation's first FD).
+fn check_normal_forms(doc: &Document, out: &mut Problems) {
+    use crate::normal::NormalForm;
+    let report = crate::normal::report_of(doc);
+    for r in &report.relations {
+        let a = &r.analysis;
+        let next = match a.form {
+            NormalForm::First => "2NF",
+            NormalForm::Second => "3NF",
+            NormalForm::Third => "BCNF",
+            NormalForm::Bcnf => continue,
+        };
+        for d in &a.breaking {
+            let text = d.text(&r.columns);
+            let (lhs, rhs) = text.split_once(" -> ").unwrap_or((text.as_str(), ""));
+            let why = match a.form {
+                NormalForm::First => format!("{lhs} is only a part of a key, yet it determines {rhs}"),
+                NormalForm::Second => {
+                    format!("{rhs} depends on the key only through {lhs}, which isn't a key")
+                }
+                _ => format!("{lhs} determines {rhs} but isn't a key"),
+            };
+            let w = r.written.iter().find(|w| w.dep.lhs == d.lhs).or_else(|| r.written.first());
+            let Some(at) = w.and_then(|w| doc.by_id(&w.node)).map(|e| e.key) else { continue };
+            let msg = format!("{} is in {}, not {next}: {text} ({why})", r.relation, a.form.name());
+            let fix = w.and_then(|w| Fix::new("Normalise…", FixAction::Normalise(w.fd)));
+            out.rule(a.form.next_rule(), at, Severity::Hint, msg, fix);
+        }
+    }
+    for u in &report.unchecked {
+        let Some(at) = doc.by_id(&u.node).map(|e| e.key) else { continue };
+        let text = match doc.get(u.fd).map(|e| &e.body) {
+            Some(Body::Fd(f)) => f.text(),
+            _ => String::new(),
+        };
+        out.rule("NF-7", at, Severity::Hint, format!("the FD {text} isn't checked: {}", u.reason), None);
+    }
 }
 
 /// As the user sees it in the diagram, not its id.

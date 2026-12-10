@@ -12,6 +12,8 @@
     fix: string | null;
     /** the rule in the rule books, empty where none is written yet */
     rule: string;
+    /** the fix is Normalise…: the key of its functional dependency, whose preview opens */
+    normalise: number | null;
   }
 
   let { app }: { app: App } = $props();
@@ -23,7 +25,7 @@
     void app.showHints;
     return JSON.parse(t.diagram.problems()) as { summary: string; count: number; rows: Listed[] };
   });
-  const fixable = $derived(data.rows.filter((r) => r.fix).length);
+  const fixable = $derived(data.rows.filter((r) => r.fix && r.normalise === null).length);
 
   $effect(() => {
     void data;
@@ -38,7 +40,9 @@
   }
 
   function fix(k: number) {
-    app.edit((d) => d.fix_problem(k));
+    const fd = data.rows[k]?.normalise;
+    if (fd !== null && fd !== undefined) app.openNormalise(fd);
+    else app.edit((d) => d.fix_problem(k));
   }
 
   function fixAll() {

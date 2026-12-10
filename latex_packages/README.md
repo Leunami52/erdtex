@@ -1,4 +1,4 @@
-# erdiagram / gsmdiagram — the LaTeX packages (erdiagram v3.2.0, gsmdiagram v3.1.0)
+# erdiagram / gsmdiagram — the LaTeX packages (erdiagram v3.3.0, gsmdiagram v3.2.0)
 
 | File | What it is |
 |---|---|

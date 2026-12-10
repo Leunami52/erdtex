@@ -1,0 +1,19 @@
+% workshop.erd -- a sample ER diagram with functional dependencies to normalise: a bicycle repair workshop.
+% Each \fd keeps a relation from the next normal form: the Problems pane says which, and offers Normalise...
+\entity{customer}(0,4){Customer}
+\attributes[anchor=north]{customer}{*CustNo : integer, Name, Zip, Town}
+\fd{customer}{Zip -> Town}
+\entity{bike}(10,4){Bike}
+\attributes[anchor=north]{bike}{*FrameNo : string, Model, Colour}
+\relationship{owns}(5,4){owns}
+\link{customer}{owns}{cn}\link{owns}{bike}{cn}
+\fd{owns}{FrameNo -> CustNo}
+\entity{mechanic}(10,-4){Mechanic}
+\attributes[anchor=north east]{mechanic}{*MechNo : integer, Phone}
+\relationship{repairs}(10,0){repairs}
+\attributes[anchor=east]{repairs}{Date : date, Hours : numeric(4,1), MechName}
+\link{bike}{repairs}{n}\link{repairs}{mechanic}{n}
+\fd{repairs}{MechNo -> MechName}
+\entity{pickup}(3,-4){Pick-up point}
+\attributes[anchor=north]{pickup}{*Street, *Town, Zip}
+\fd{pickup}{Zip -> Town}

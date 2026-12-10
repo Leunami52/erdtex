@@ -34,7 +34,7 @@ describe("the rule books", () => {
 
   it("loads the real books, each rule with its examples", async () => {
     const books = await loadBooks();
-    expect(books.map((b) => b.prefix)).toEqual(["ER", "GSM", "DRAW", "G2E", "REL", "NOT"]);
+    expect(books.map((b) => b.prefix)).toEqual(["ER", "GSM", "DRAW", "G2E", "REL", "NF", "NOT"]);
     const all = books.flatMap((b) => b.rules);
     expect(all.length).toBeGreaterThanOrEqual(6);
     for (const r of all) {

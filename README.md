@@ -7,8 +7,8 @@ ER and GSM diagrams for LaTeX, in two parts:
    installation in TeX Live or MiKTeX is needed.
 2. **ERDTeX**, an editor for the diagram files (`.erd`, `.gsmd`) the packages include. It knows
    the modelling rules and explains each in its rule books, shows a LaTeX preview, turns ER diagrams into
-   a relational schema (text, LaTeX, Markdown) and SQL for PostgreSQL, Oracle and SQLite, converts GSM
-   diagrams to ER, arranges diagrams automatically, and exports PNG, PDF and SVG. It runs on Linux and
+   a relational schema (text, LaTeX, Markdown) and SQL for PostgreSQL, Oracle and SQLite, checks the
+   normal forms of functional dependencies and normalises the diagram, converts GSM diagrams to ER, arranges diagrams automatically, and exports PNG, PDF and SVG. It runs on Linux and
    Windows, and in a browser.
 
 ## Use it

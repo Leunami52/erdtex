@@ -42,6 +42,7 @@ const ELEMENTS: &[&str] = &[
     "generalization",
     "specialization",
     "relation",
+    "functional dependency",
 ];
 
 fn root() -> PathBuf {
@@ -241,6 +242,9 @@ fn signature(doc: &Document) -> BTreeSet<String> {
                 let (a, b) = if a <= b { (a, b) } else { (b, a) };
                 out.insert(format!("{} {a} - {b} {}", e.command, e.label.as_deref().unwrap_or("")));
             }
+            Body::Fd(f) => {
+                out.insert(format!("fd of {}: {}", name(&f.node), f.text()));
+            }
             _ => {}
         }
     }
@@ -358,6 +362,22 @@ fn every_example_gives_what_it_says() {
                             let want = Document::parse(&ex.text, Kind::Er).unwrap();
                             assert_eq!(signature(&got), signature(&want), "{label}");
                         }
+                        // Normalise… with the first functional dependency
+                        ("erd", "erd") => {
+                            let mut er = Document::parse(&given.text, Kind::Er).unwrap();
+                            let fd = er
+                                .elements
+                                .iter()
+                                .find(|e| matches!(e.body, Body::Fd(_)))
+                                .map(|e| e.key)
+                                .unwrap_or_else(|| panic!("{label}: no FD to normalise"));
+                            assert!(
+                                diagram_core::normalise::apply(&mut er, fd, None, None),
+                                "{label}: nothing to apply"
+                            );
+                            let want = Document::parse(&ex.text, Kind::Er).unwrap();
+                            assert_eq!(signature(&er), signature(&want), "{label}\n{}", er.to_text());
+                        }
                         ("erd", "relations") => {
                             let er = Document::parse(&given.text, Kind::Er).unwrap();
                             let schema = transform(&er, &Settings::default(), &Overrides::new());
@@ -393,7 +413,7 @@ fn ids_in_code() -> BTreeSet<String> {
             let text = fs::read_to_string(&f).unwrap();
             for part in text.split('"').skip(1).step_by(2) {
                 if let Some((prefix, number)) = part.split_once('-')
-                    && ["ER", "GSM", "DRAW", "G2E", "REL", "NOT"].contains(&prefix)
+                    && ["ER", "GSM", "DRAW", "G2E", "REL", "NF", "NOT"].contains(&prefix)
                     && !number.is_empty()
                     && number.chars().all(|c| c.is_ascii_digit())
                 {

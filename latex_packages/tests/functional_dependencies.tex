@@ -1,0 +1,30 @@
+% functional dependencies (\fd): accepted by both packages, nothing drawn; an FD of an unknown element
+% or of something else gives a rule warning at the end of the diagram (erdiagram 3.3, gsmdiagram 3.2)
+\documentclass{article}
+\usepackage{erdiagram}
+\usepackage{gsmdiagram}
+\begin{document}
+\begin{erdiagram}
+  \fd{e}{Zip -> City}% before its element
+  \entity{e}(0,0){Employee}
+  \attributes{e}{*EmpNo, Zip, City}
+  \entity{p}(6,0){Project}
+  \attributes{p}{*ProjNo}
+  \relationship{w}(3,0){works on}
+  \link{e}{w}{n}
+  \link{w}{p}{m}
+  \attributes[anchor=north]{w}{Hours}
+  \fd{w}{EmpNo, ProjNo -> Hours}
+  \fd[note=ignored]{nobody}{A -> B}% warning: unknown element
+\end{erdiagram}
+
+\begin{gsmdiagram}
+  \abstract{p}(0,0){Person}
+  \representable{z}(4,0){Zip}
+  \representable{c}(4,2){City}
+  \attribute{p}{z}{}
+  \attribute{p}{c}{}
+  \fd{p}{Zip -> City}
+  \fd{z}{Zip -> City}% warning: no abstract type
+\end{gsmdiagram}
+\end{document}

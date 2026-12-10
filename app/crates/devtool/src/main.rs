@@ -5,13 +5,15 @@
 //!                                                (tools/check_sql.py runs them in real databases)
 //!
 //! The variants, for both naming styles of relations: the diagram as stored with both quotings and
-//! both rule sets, and every other valid option of every decision the relational schema asks.
+//! both rule sets, every other valid option of every decision the relational schema asks, and for a
+//! diagram with functional dependencies the schema by 3NF synthesis and by BCNF decomposition.
 
 use std::process::ExitCode;
 
 use diagram_core::document::{Document, Kind, kind_for, normalize_newlines};
 use diagram_core::fonts::Metrics;
 use diagram_core::layout::{FontEngine, Layout};
+use diagram_core::normal::{Decompose, decompose_schema, report};
 use diagram_core::relational::{Overrides, Quote, RelNaming, Settings, to_sql, transform};
 use diagram_core::style::LabelLanguage;
 use serde_json::{Value, json};
@@ -91,6 +93,19 @@ fn sql_variants(args: &[String]) -> Result<(), String> {
                     let mut ov = Overrides::new();
                     ov.insert(d.element_id.clone(), c.assign.iter().cloned().collect());
                     push(format!("{} option {i}", d.element_id), &plain, &ov, Quote::Needed, "needed");
+                }
+            }
+            // with functional dependencies: the schema decomposed (the Normal forms tab's Output)
+            if !diagram_core::fd::check_all(&doc).is_empty() {
+                let nf = report(&doc, &base);
+                for (what, how) in [("3nf", Decompose::Synthesis3nf), ("bcnf", Decompose::Bcnf)] {
+                    let (schema, _) = decompose_schema(&base, &nf, how);
+                    for (quoting, quote) in [("needed", Quote::Needed), ("all", Quote::All)] {
+                        out.push(json!({
+                            "name": format!("{name} {naming} decomposed {what} quote {quoting}"),
+                            "sql": to_sql(&schema, dialect, quote, true, "", 255),
+                        }));
+                    }
                 }
             }
         }

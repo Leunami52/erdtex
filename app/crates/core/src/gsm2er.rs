@@ -247,6 +247,8 @@ struct Converter<'a> {
     junction_links: HashSet<ElementKey>,
     agg_mode: HashMap<String, String>,
     anchor: HashMap<String, &'static str>,
+    /// the attribute an attribute line became: its name in the ER diagram
+    er_name: HashMap<ElementKey, String>,
 }
 
 fn item(text: &str) -> AttrItem {
@@ -277,6 +279,7 @@ impl<'a> Converter<'a> {
             junction_links: HashSet::new(),
             agg_mode: HashMap::new(),
             anchor: HashMap::new(),
+            er_name: HashMap::new(),
         };
         for n in g.nodes() {
             c.nodes.insert(&n.id, n);
@@ -544,9 +547,111 @@ impl<'a> Converter<'a> {
         }
         self.generalisations();
         self.keys();
-        let doc = self.build(source)?;
+        let mut doc = self.build(source)?;
+        self.carry_fds(&mut doc);
         let outdated = self.outdated();
         Ok(Conversion { doc, choices: self.choices, report: self.report, outdated })
+    }
+
+    // -- functional dependencies (G2E-15) ---------------------------------------------------
+
+    /// The attribute line an FD's name means.
+    fn line_of(&self, r: &crate::fd::Ref) -> Option<ElementKey> {
+        use crate::fd::norm;
+        self.g.elements.iter().find_map(|el| match &el.body {
+            Body::Edge(e)
+                if matches!(e.command.as_str(), "attribute" | "multiattribute")
+                    && e.src_id() == r.owner
+                    && {
+                        let l = e.label.as_deref().unwrap_or("");
+                        if l.trim().is_empty() {
+                            norm(&self.label(e.dst_id())) == norm(&r.name)
+                        } else {
+                            norm(l) == norm(&r.name)
+                        }
+                    } =>
+            {
+                Some(el.key)
+            }
+            _ => None,
+        })
+    }
+
+    /// The GSM diagram's FDs, on the entity types their object types became, with the attributes' ER
+    /// names; what can't be carried over, or isn't valid there, is reported.
+    fn carry_fds(&mut self, doc: &mut Document) {
+        use crate::fd::{Meaning, scope};
+        let g = self.g;
+        for el in &g.elements {
+            let Body::Fd(f) = &el.body else { continue };
+            let what = format!("the FD {} of {}", plain_text(&f.text()), self.name(&f.node));
+            let (Some(sc), Some(eid)) = (scope(g, &f.node), self.owner(&f.node)) else {
+                self.report.push(format!("{what} was not carried over: it doesn't belong to an object type"));
+                continue;
+            };
+            let mut sides: [Vec<String>; 2] = [Vec::new(), Vec::new()];
+            let mut lost: Vec<String> = Vec::new();
+            for (i, names) in [&f.lhs, &f.rhs].into_iter().enumerate() {
+                for n in names {
+                    let refs = match sc.resolve(n) {
+                        Meaning::Attrs(r) => r,
+                        _ => {
+                            lost.push(n.clone());
+                            continue;
+                        }
+                    };
+                    for r in refs {
+                        match self.line_of(&r).and_then(|k| self.er_name.get(&k)).cloned() {
+                            Some(x) => {
+                                if let Some(side) = sides.get_mut(i)
+                                    && !side.contains(&x)
+                                {
+                                    side.push(x);
+                                }
+                            }
+                            None => lost.push(n.clone()),
+                        }
+                    }
+                }
+            }
+            let [lhs, rhs] = sides;
+            if !lost.is_empty() || lhs.is_empty() || rhs.is_empty() {
+                let names: Vec<String> = lost.iter().map(|n| format!("'{}'", plain_text(n))).collect();
+                let why = if names.is_empty() {
+                    "a side has no names".to_string()
+                } else {
+                    format!(
+                        "{} became no single-valued attribute of {}",
+                        names.join(", "),
+                        self.ent_label_plain(&eid)
+                    )
+                };
+                self.report.push(format!("{what} was not carried over: {why}"));
+                continue;
+            }
+            let fd = crate::model::Fd {
+                node: eid.clone(),
+                lhs,
+                rhs,
+                arrow: true,
+                opts: crate::model::Options::new(),
+            };
+            let at = crate::fd::insert_index(doc, &eid);
+            doc.insert(at, Body::Fd(fd));
+        }
+        for c in crate::fd::check_all(doc) {
+            if !c.valid() {
+                let mut names = c.unknown.clone();
+                names.extend(c.ambiguous.iter().map(|a| a.0.clone()));
+                names.extend(c.excluded.iter().map(|a| a.0.clone()));
+                self.report.push(format!(
+                    "the FD {} of {} was carried over, but {} isn't an attribute it may use there (ER-46)",
+                    c.fd.text(),
+                    self.ent_label_plain(&c.fd.node),
+                    names.join(", ")
+                ));
+            }
+        }
     }
 
     // -- aggregations -----------------------------------------------------------------------
@@ -805,6 +910,9 @@ impl<'a> Converter<'a> {
                     let anchors = self.key_of_edge(e).into_iter().collect();
                     self.multi_ref(&owner, t, &label, None, anchors);
                 } else {
+                    if let Some(k) = self.key_of_edge(e) {
+                        self.er_name.insert(k, nm.clone());
+                    }
                     self.attrs_of(&owner).push((item(&nm), edge_label));
                 }
                 None
@@ -825,6 +933,9 @@ impl<'a> Converter<'a> {
                     .map(|(_, x)| item(&self.attr_name(x.dst_id(), x)))
                     .collect();
                 let a = AttrItem { parts, ..item(&self.label(t)) };
+                if let Some(k) = self.key_of_edge(e) {
+                    self.er_name.insert(k, a.text.clone());
+                }
                 self.attrs_of(&owner).push((a, String::new()));
                 None
             }

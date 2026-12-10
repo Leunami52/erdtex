@@ -134,6 +134,29 @@ test("an associative entity type is placed from the palette", async ({ page }) =
   await expect.poll(async () => hook<string>(page, "text")).toContain("\\relationship[associative]");
 });
 
+test("Normalise… cures a functional dependency in the diagram, after its preview", async ({ page }) => {
+  await expect.poll(async () => (await state(page)).tabs.length).toBe(2);
+  await hook(page, "load", "\\entity{e}(0,0){Employee}\\attributes{e}{*EmpNo, Name, Zip, City}\\fd{e}{Zip -> City}", "er");
+  const hint = page.locator("[data-testid=problems] li", { hasText: "not 3NF" });
+  await expect(hint).toBeVisible();
+  await hint.locator("button").first().click();
+  await page.locator("[data-testid=problems] .bar button", { hasText: /^Fix$/ }).click();
+  const dialog = page.locator("[data-testid=normalise]");
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("[data-testid=normalise-after] li", { hasText: "Zip : {(_Zip_, City)}" })).toBeVisible();
+  await page.locator("[data-testid=normalise-apply]").click();
+  await expect(dialog).toBeHidden();
+  const text = await hook<string>(page, "text");
+  expect(text).toContain("\\attributes{zip}{*Zip, City}");
+  expect(text).not.toContain("\\fd");
+  // the Normal forms tab shows only with FDs; the whole schema decomposed is a preview in the output
+  await hook(page, "run", "a_undo");
+  await hook(page, "run", "a_relational");
+  await page.locator("[data-testid=rm-normal-tab]").click();
+  await page.locator("[data-testid=rm-decomposition]").selectOption("3nf");
+  await expect.poll(async () => page.locator("[data-testid=rm-output]").inputValue()).toContain("Employee_Zip");
+});
+
 test("after the first visit it works offline", async ({ page, context }) => {
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();

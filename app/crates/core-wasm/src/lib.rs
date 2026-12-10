@@ -29,6 +29,7 @@ fn rm_options(
     quote_all: bool,
     drop: bool,
     source: &str,
+    decomposition: &str,
 ) -> rmwindow::Options {
     rmwindow::Options {
         format: format.into(),
@@ -39,6 +40,7 @@ fn rm_options(
         quote_all,
         drop,
         source: source.into(),
+        decomposition: decomposition.into(),
     }
 }
 use wasm_bindgen::prelude::*;
@@ -528,15 +530,37 @@ impl Diagram {
         quote_all: bool,
         drop: bool,
         source: &str,
+        decomposition: &str,
     ) -> String {
         json::relational(&rmwindow::view(
             self.ed.doc(),
-            &rm_options(format, rel, fk, marks, text_types, quote_all, drop, source),
+            &rm_options(format, rel, fk, marks, text_types, quote_all, drop, source, decomposition),
         ))
     }
 
+    /// What *Normalise…* would do with FD `fd` (JSON, see `normalise::Plan`); the names of a new entity
+    /// type and relationship type, the defaults where not given.
+    pub fn normalise_plan(&self, fd: u32, entity: Option<String>, relationship: Option<String>) -> String {
+        let key = diagram_core::model::ElementKey(u64::from(fd));
+        json::normalise(&diagram_core::normalise::plan(
+            self.ed.doc(),
+            key,
+            entity.as_deref(),
+            relationship.as_deref(),
+        ))
+    }
+
+    /// Applies *Normalise…* (one undoable step); false where it changes nothing.
+    pub fn normalise_apply(&mut self, fd: u32, entity: Option<String>, relationship: Option<String>) -> bool {
+        let key = diagram_core::model::ElementKey(u64::from(fd));
+        let plan =
+            diagram_core::normalise::plan(self.ed.doc(), key, entity.as_deref(), relationship.as_deref());
+        let Some(result) = plan.result else { return false };
+        self.ed.apply(&plan.title, |ed| *ed.session_mut().doc_mut() = result)
+    }
+
     pub fn rm_choose(&mut self, element: &str, index: usize, rel: &str, fk: &str) -> bool {
-        let o = rm_options("text", rel, fk, "underscore", false, false, false, "");
+        let o = rm_options("text", rel, fk, "underscore", false, false, false, "", "");
         rmwindow::choose(&mut self.ed, element, index, &o)
     }
 

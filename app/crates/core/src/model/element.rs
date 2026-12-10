@@ -103,6 +103,49 @@ pub struct AttributeTree {
     pub opts: Options,
 }
 
+/// A functional dependency of an element's attributes: `\fd{node}{A, B -> C}`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Fd {
+    pub node: String,
+    /// the determinant: names as written
+    pub lhs: Vec<String>,
+    /// what it determines; empty when the text has no arrow
+    pub rhs: Vec<String>,
+    /// the text had an arrow (`->` or `→`)
+    pub arrow: bool,
+    pub opts: Options,
+}
+
+impl Fd {
+    /// Parses `A, B -> C, D` (also `→`). Names are trimmed; empty ones dropped.
+    pub fn parse(node: &str, text: &str, opts: Options) -> Fd {
+        let names = |s: &str| -> Vec<String> {
+            crate::texscan::split_items(s)
+                .iter()
+                .map(|n| n.trim().to_string())
+                .filter(|n| !n.is_empty())
+                .collect()
+        };
+        let (lhs, rhs, arrow) =
+            match text.find("->").map(|i| (i, 2)).or_else(|| text.find('→').map(|i| (i, '→'.len_utf8())))
+            {
+                Some((i, n)) => {
+                    (names(text.get(..i).unwrap_or("")), names(text.get(i + n..).unwrap_or("")), true)
+                }
+                None => (names(text), Vec::new(), false),
+            };
+        Fd { node: node.to_string(), lhs, rhs, arrow, opts }
+    }
+
+    /// `A, B -> C` (the canonical form of the second argument).
+    pub fn text(&self) -> String {
+        if !self.arrow && self.rhs.is_empty() {
+            return self.lhs.join(", ");
+        }
+        format!("{} -> {}", self.lhs.join(", "), self.rhs.join(", "))
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Note {
     pub pos: Option<Coord>,
@@ -143,6 +186,7 @@ pub enum Body {
     Point(Point),
     Edge(Edge),
     Attributes(AttributeTree),
+    Fd(Fd),
     Note(Note),
     Subdomain(Subdomain),
     Grid(Grid),
@@ -157,6 +201,7 @@ impl Body {
             Body::Point(_) => "point",
             Body::Edge(e) => &e.command,
             Body::Attributes(_) => "attributes",
+            Body::Fd(_) => "fd",
             Body::Note(_) => "note",
             Body::Subdomain(_) => "subdomain",
             Body::Grid(_) => "grid",
@@ -183,6 +228,7 @@ impl Body {
                 let items: Vec<String> = t.items.iter().map(AttrItem::to_tex).collect();
                 format!("\\attributes{}{{{}}}{{{}}}", t.opts.to_tex(), t.node, items.join(", "))
             }
+            Body::Fd(f) => format!("\\fd{}{{{}}}{{{}}}", f.opts.to_tex(), f.node, f.text()),
             Body::Note(n) => format!(
                 "\\note{}{}{{{}}}",
                 n.opts.to_tex(),

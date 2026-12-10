@@ -29,7 +29,7 @@
 \newcommand\opt[1]{\texttt{[}#1\texttt{]}}
 
 \title{\textbf{gsmdiagram} --- GSM diagrams for \LaTeX\\[2pt]
-  \large Generic Semantic Model, version 3.1.0}
+  \large Generic Semantic Model, version 3.2.0}
 \author{Leunami52}
 \date{2026-12-10}
 
@@ -73,6 +73,16 @@ edge commands have the form
 \cs{kind}\opt{\meta{options}}\verb|{|\meta{from}\verb|}{|\meta{to}\verb|}{|\meta{label}\verb|}|,
 where the label is optional. Options the package does not know are
 passed to TikZ.
+
+% =====================================================================
+\section{New in versions 3.1 and 3.2}
+
+\begin{itemize}
+\item 3.2: functional dependencies, \verb|\fd{person}{Zip -> City}|, never drawn
+  (section~\ref{sec:rules}).
+\item 3.1: the answers the desktop editor stores when it converts a diagram to ER (\texttt{er=} and two
+  \cs{setup} keys) are accepted and ignored.
+\end{itemize}
 
 % =====================================================================
 \section{New in version 3.0}
@@ -323,6 +333,13 @@ with \verb|\gsmsetup{rule warnings=false}| or the environment option
 
 The desktop editor checks all of this and more, such as cycles of IS-A edges and the common
 root of a subtype's IS-A paths (see its README).
+
+\paragraph{Functional dependencies.} \verb|\fd{person}{Zip -> City}| says that persons with the same
+zip code live in the same city. The first argument is an abstract type or a subtype, the second its
+attributes, by the label of the attribute line or the type it leads to, with \verb|->| between the two
+sides. Nothing is drawn; the desktop editor checks the names and carries the FDs over when it converts
+the diagram to ER, where it analyses them. With rule warnings on, an FD of an unknown element, or of
+one that is no abstract type or subtype, is reported (since version 3.2).
 
 \paragraph{What the desktop editor stores.} Its conversion to an ER diagram stores its answers in the
 GSM diagram: the option \texttt{er=}\meta{answer} on the elements its questions are about, and

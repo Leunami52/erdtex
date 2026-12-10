@@ -12,9 +12,9 @@ It runs on the desktop (Linux and Windows) and in the browser. How it is built:
 
 | System | File | Needs |
 |---|---|---|
-| Debian, Ubuntu (22.04 and newer) | `ERDTeX-4.2.0-amd64.deb`: `sudo apt install ./ERDTeX-4.2.0-amd64.deb` | WebKitGTK 4.1 (installed with it) |
-| Fedora | `ERDTeX-4.2.0-x86_64.rpm`: `sudo dnf install ./ERDTeX-4.2.0-x86_64.rpm` | WebKitGTK 4.1 (installed with it) |
-| Windows 10 and 11 (64-bit) | `ERDTeX-4.2.0-setup.exe` (for the current user, no administrator rights) | WebView2 (part of Windows 11; the installer fetches it where it is missing) |
+| Debian, Ubuntu (22.04 and newer) | `ERDTeX-4.3.0-amd64.deb`: `sudo apt install ./ERDTeX-4.3.0-amd64.deb` | WebKitGTK 4.1 (installed with it) |
+| Fedora | `ERDTeX-4.3.0-x86_64.rpm`: `sudo dnf install ./ERDTeX-4.3.0-x86_64.rpm` | WebKitGTK 4.1 (installed with it) |
+| Windows 10 and 11 (64-bit) | `ERDTeX-4.3.0-setup.exe` (for the current user, no administrator rights) | WebView2 (part of Windows 11; the installer fetches it where it is missing) |
 
 The packages add a menu entry and register `.erd` and `.gsmd` files, so they open with ERDTeX
 by double click. On Linux, Open, Save As and Export show the desktop's own file dialog (KDE's on Plasma,
@@ -224,8 +224,10 @@ commands have no keys by default; they can be given in *Preferences > Keyboard s
   files, and other text files with diagram commands inside. Anything else is refused, because it would
   look like an empty diagram and Save would write to it. *Open Recent* lists diagrams only.
 * *File → Open Example* opens a sample diagram, ER or GSM (a music festival), that shows most of what the
-  program and the packages can draw. It opens in a tab of its own and isn't saved anywhere; unchanged, it
-  closes without asking, and *Save As* keeps your changes.
+  program and the packages can draw, or an ER diagram of a bicycle workshop with functional dependencies
+  to normalise (one for each cure of [*Normalise…*](#normalise), and one it leaves to you). It opens in a
+  tab of its own and isn't saved anywhere; unchanged, it closes without asking, and *Save As* keeps your
+  changes.
 * A file is reloaded automatically when another program changes it (after asking, if there are unsaved
   changes); *File → Reload from Disk* (F5) does so on request.
 * *File → Copy \input Line* (Ctrl+Shift+C) copies the line that includes the diagram in a LaTeX
@@ -349,6 +351,81 @@ Font License), and those of every library built into the program.
   automatically. Dragging one stores its position, and those of the others in its list so that they
   stay put; **Place the ovals automatically** starts over.
 * **View > Show Data Types** and the diagram's settings show or hide the data types.
+
+## Functional dependencies
+
+A functional dependency says that rows which agree on some attributes agree on others too: `Zip -> City`
+(the same zip code, the same city). They describe the data beyond the keys, so the program can tell
+which normal form the relations are in.
+
+* The *Element* pane of an entity type, a relationship type, or a GSM abstract type or subtype lists its
+  FDs. Type `A, B -> C` into **Add** and press Enter; edit one in place; **×** or emptying it removes it.
+  Each is one step for **Undo**. Names that mean nothing here are underlined, and the tooltip lists the
+  names that can be used. The FDs that follow from the key and the unique attributes are shown greyed;
+  they are never written into the file.
+* Names: an entity type's own attributes, the key it inherits and, for a weak entity type, its owners'
+  keys; a relationship type's own attributes and the keys of the entity types taking part, written
+  `Employee.EmpNo` where two of them have the same name (or by the role, where one takes part twice).
+  A composite attribute stands for all its parts; case and spaces are ignored; `→` may be written for
+  `->`. Multi-valued and derived attributes are no columns of the relation, so they can't be used.
+* In the file: `\fd{employee}{Zip -> City}`, after the element's attributes. Nothing is drawn (LaTeX
+  packages `erdiagram` 3.3.0, `gsmdiagram` 3.2.0). Renaming an attribute in the pane renames it in the
+  FDs too; renaming it in the text doesn't, and the Problems pane then shows the FD (rule books ER-45 to
+  ER-48, GSM-13), with a fix that removes the name or the FD.
+* *Convert GSM → ER* carries the FDs over to the entity types, with the attributes' ER names; the report
+  lists those it couldn't (G2E-15).
+* A relationship type's pane shows greyed the FDs its own relation gets from its keys, in column names
+  (`EmpNo, ProjNo -> Hours`); none where it is stored in an entity type's relation.
+
+### Normal forms
+
+With FDs in an ER diagram, the program puts each FD on the relation that holds its attributes (the one
+the Relational Schema window makes, with its decisions and naming), adds the FDs that follow from the
+relation's keys, and works out the candidate keys, a minimal cover and the normal form: 1NF, 2NF, 3NF or
+BCNF (rule book *Normalisation*, NF-1 to NF-8).
+
+* The *Problems* pane gives a hint for each FD that keeps a relation from the next normal form, at the
+  element whose FD says it: *"Employee is in 2NF, not 3NF: Zip -> City (City depends on the key only
+  through Zip, which isn't a key)"* (NF-4 2NF, NF-5 3NF, NF-6 BCNF). An FD whose names don't end up in
+  one relation gets a hint too and is left out (NF-7).
+* The Relational Schema window gets a tab *Normal forms*, only while the diagram has FDs: per relation,
+  its normal form with the rule, the keys, the written FDs (double-click selects the element; those no
+  key declares are underlined dotted), the FDs from the keys, the minimal cover and what breaks the next
+  form; then the FDs that couldn't be checked, with the reason. Its *Problems* tab lists the written FDs
+  the schema doesn't enforce (only keys are declared).
+* Diagrams without FDs show none of this. Fourth and fifth normal form are not checked (NF-8).
+
+### Normalise…
+
+*Normalise…* cures an FD in the diagram, one relation at a time. It is the fix of the hints NF-4 to NF-6
+(the *Fix* button and the context menu in the Problems pane, the problem's button in the Element pane;
+*Fix all* leaves it out) and a button beside each FD in the
+*Normal forms* tab that breaks a normal form or that no key enforces. It opens a preview first: what it
+will do and why, the relations now (changed ones struck through) and afterwards (new ones
+highlighted), and the diagram afterwards. **Apply** makes the change as one step for **Undo**.
+
+* **An entity type**, `Zip -> City` with Zip no key: Zip and City become an entity type of their own
+  (key Zip), linked by a relationship type to the old one: each employee has one zip, or at most one if
+  Zip may be empty (`!Zip` makes it exactly one). The preview asks for the names, `Zip` and `has` by
+  default (NF-9).
+* **A relationship type**, `EmpNo -> EmpName` with EmpNo a participant's key: EmpName moves to Employee
+  (NF-10).
+* **A binary relationship type**, `EmpNo -> ProjNo` between its participants' keys: the cardinality says
+  it, each employee with at most one project (NF-11).
+* Any other FD (one that determines a part of a key, one among a relationship type's own attributes, one
+  of an n-ary relationship type, …): the preview explains why there is no cure and shows the relation
+  split in two, without a change to the diagram.
+* An FD whose left side determines every attribute, though no key says so: no change either; the preview
+  suggests marking it unique (`+Zip`), which declares it.
+
+The FD itself goes, since a key says it afterwards; FDs among the moved attributes move along.
+
+### The whole schema decomposed
+
+*Output* at the top of the *Normal forms* tab shows the schema with every relation that has FDs
+decomposed, by **3NF synthesis** (keeps every FD) or **BCNF decomposition** (may lose some, which the tab
+lists): in the output on the right, in any format, with the steps in the tab. It is a preview only,
+never applied to the diagram (NF-12).
 
 ## Generalisations (ER diagrams)
 
@@ -482,15 +559,16 @@ diagram, plus every assumption made. The rules of the conversion are in the rule
 
 ## Rule books
 
-**Help → Rule Books…** (`Shift+F1`) describes every rule built into the program, one page per rule, in six books:
+**Help → Rule Books…** (`Shift+F1`) describes every rule built into the program, one page per rule, in seven books:
 
 | Book | Ids | What it describes |
 |---|---|---|
-| Modelling ER | `ER-1` … `ER-44` | what makes an ER diagram correct: the errors, warnings and hints of the *Problems* pane, with the fixes offered |
-| Modelling GSM | `GSM-1` … `GSM-12` | the same for GSM diagrams |
+| Modelling ER | `ER-1` … `ER-48` | what makes an ER diagram correct: the errors, warnings and hints of the *Problems* pane, with the fixes offered |
+| Modelling GSM | `GSM-1` … `GSM-13` | the same for GSM diagrams |
 | Drawing | `DRAW-1` … `DRAW-14` | the lines the editor refuses to draw |
-| GSM → ER | `G2E-1` … `G2E-14` | how *Convert GSM → ER* turns each element into ER, the questions it asks and their defaults |
+| GSM → ER | `G2E-1` … `G2E-15` | how *Convert GSM → ER* turns each element into ER, the questions it asks and their defaults |
 | ER → Relational | `REL-1` … `REL-26` | how the Relational Schema window turns an ER diagram into relations, its decisions and defaults |
+| Normalisation | `NF-1` … `NF-12` | functional dependencies, keys and minimal covers, the normal forms up to BCNF and the hints about them, *Normalise…* and its cures, the whole schema decomposed, and what the analysis leaves out |
 | Notations | `NOT-1` … `NOT-6` | cardinality notations, crow's foot symbols, generalisation letters, the symbols of ER and GSM diagrams, and the terms the books use |
 
 Each page has the same parts: the rule in one sentence (**must**: an error, **should**: a warning or a

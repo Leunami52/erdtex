@@ -37,6 +37,7 @@
 %   \attribute[opts]{id}(x,y){Label}        Chen-style attribute (ellipse)
 %   \attributes[opts]{node}{*Key, Attr, ..} attribute tree attached to node
 %   \link[opts]{from}{to}{cardinality}      edge (cardinality is optional)
+%   \fd[opts]{node}{A, B -> C}               functional dependency (not drawn)
 %   \point{id}(x,y)                         invisible junction / waypoint
 %   \note[opts](x,y){text}                  free text annotation
 %   \subdomain[opts]{Label}{(x,y) (x,y) ..} subdomain frame (background)
@@ -49,7 +50,7 @@
 % See erdiagram-manual.pdf for the full documentation.
 
 \NeedsTeXFormat{LaTeX2e}[2020/10/01]
-\ProvidesPackage{erdiagram}[2026/12/10 v3.2.0 ER diagrams]
+\ProvidesPackage{erdiagram}[2026/12/10 v3.3.0 ER diagrams]
 
 \RequirePackage{tikz}
 \usetikzlibrary{calc,positioning,shapes.geometric,arrows.meta,backgrounds,patterns}
@@ -1200,10 +1201,19 @@
 
 % --- checks when the diagram is complete --------------------------------
 \def\er@finalchecks{%
+  \er@forlist{fd}\er@check@fd
   \er@forlist{relationship}\er@check@rel
   \er@forlist{associative}\er@check@assoc
   \er@forlist{isa}\er@check@isa
   \er@forlist{entity}\er@check@weak}
+% a functional dependency belongs to an entity or relationship type (checked at the end: it may
+% come before its element)
+\def\er@check@fd#1{\er@gettype{#1}%
+  \er@ifeq{\er@type}{entity}{}{\er@ifeq{\er@type}{relationship}{}{\er@ifeq{\er@type}{associative}{}{%
+    \er@ifeq{\er@type}{unknown}%
+      {\er@rule{a functional dependency belongs to the unknown element `#1'}}%
+      {\er@rule{a functional dependency belongs to `#1', which is no entity or relationship
+        type}}}}}}
 \def\er@check@rel#1{\ifnum\er@count{links@#1}<2
   \er@rule{relationship `#1' is connected to fewer than two nodes}\fi}
 \def\er@check@assoc#1{\ifnum\er@count{parts@#1}<2
@@ -1241,6 +1251,9 @@
   yshift/.store in   = \er@ayshift,
 }
 \NewDocumentCommand\er@cmd@attributes{O{} m m}{\er@attributes{#1}{#2}{#3}}
+%  \fd[opts]{node}{A, B -> C}: a functional dependency of the node's attributes, for the desktop
+%  editor's normal forms; nothing is drawn (version 3.3)
+\NewDocumentCommand\er@cmd@fd{O{} m m}{\er@remember{fd}{#2}}
 \def\er@attributes#1#2#3{%
   \er@ifeq{\er@val{attribute style}}{chen}%
     {\er@deferchen{#2}{#3}}{\er@attributes@{#1}{#2}{#3}}}
@@ -1965,6 +1978,7 @@
   \let\partof\er@cmd@partof
   \let\attribute\er@cmd@attribute
   \let\attributes\er@cmd@attributes
+  \let\fd\er@cmd@fd
   \let\link\er@cmd@link
   \let\point\er@cmd@point
   \let\note\er@cmd@note

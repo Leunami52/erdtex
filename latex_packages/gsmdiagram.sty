@@ -50,7 +50,7 @@
 % See gsmdiagram-manual.pdf for the full documentation.
 
 \NeedsTeXFormat{LaTeX2e}[2020/10/01]
-\ProvidesPackage{gsmdiagram}[2026/12/10 v3.1.0 GSM (Generic Semantic Model) diagrams]
+\ProvidesPackage{gsmdiagram}[2026/12/10 v3.2.0 GSM (Generic Semantic Model) diagrams]
 
 \RequirePackage{tikz}
 \usetikzlibrary{calc,positioning,shapes.geometric,arrows.meta,backgrounds,patterns}
@@ -570,9 +570,19 @@
 
 % --- checks when the diagram is complete --------------------------------
 \def\gsm@finalchecks{%
+  \gsm@forlist{fd}\gsm@check@fd
   \gsm@forlist{grouping}\gsm@check@grouping
   \gsm@forlist{aggregation}\gsm@check@aggregation
   \gsm@forlist{subtype}\gsm@check@subtype}
+% a functional dependency belongs to an abstract type or a subtype (checked at the end)
+\def\gsm@check@fd#1{\gsm@gettype{#1}%
+  \gsm@ifeq{\gsm@type}{abstract}{}{\gsm@ifeq{\gsm@type}{subtype}{}{%
+    \gsm@ifeq{\gsm@type}{unknown}%
+      {\gsm@rule{a functional dependency belongs to the unknown element `#1'}}%
+      {\gsm@rule{a functional dependency belongs to `#1', which is no abstract type or
+        subtype}}}}}
+%  \fd[opts]{node}{A, B -> C}: a functional dependency, for the desktop editor; not drawn (3.2)
+\NewDocumentCommand\gsm@cmd@fd{O{} m m}{\gsm@remember{fd}{#2}}
 \def\gsm@check@grouping#1{\ifnum\gsm@count{comp@#1}=1 \else
   \gsm@rule{grouping `#1' needs exactly one component (dashed arrow),
     found \gsm@count{comp@#1}}\fi}
@@ -701,6 +711,7 @@
   \let\generalization\gsm@cmd@generalization
   \let\specialization\gsm@cmd@specialization
   \let\link\gsm@cmd@link
+  \let\fd\gsm@cmd@fd
   \let\note\gsm@cmd@note
   \let\subdomain\gsm@cmd@subdomain
   \let\grid\gsm@cmd@grid

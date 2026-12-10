@@ -12,7 +12,7 @@ import {
 type Icon = [string, Record<string, string | number>, [string, Record<string, string | number>][]];
 
 const ICONS: Record<string, Icon> = {
-  a_new_er: FilePlus, a_new_gsm: FilePlus2, a_open: FolderOpen, recent: History, example: Lightbulb, a_example_er: Lightbulb, a_example_gsm: Lightbulb, download: Download, website: Globe, source: Github, privacy: ShieldCheck, imprint: Scale, a_save: Save, a_save_as: SaveAll,
+  a_new_er: FilePlus, a_new_gsm: FilePlus2, a_open: FolderOpen, recent: History, example: Lightbulb, a_example_er: Lightbulb, a_example_gsm: Lightbulb, a_example_fd: Lightbulb, download: Download, website: Globe, source: Github, privacy: ShieldCheck, imprint: Scale, a_save: Save, a_save_as: SaveAll,
   a_reload: RefreshCw, a_close_tab: X, a_export: FileOutput, a_relational: Database, a_convert: ArrowRightLeft,
   a_copy_input: ClipboardCopy, a_quit: LogOut, a_undo: Undo2, a_redo: Redo2, a_cut: Scissors, a_copy: Copy,
   a_paste: ClipboardPaste, a_dup: CopyPlus, delete: Trash2, a_all: SquareDashed, a_zoom_in: ZoomIn,

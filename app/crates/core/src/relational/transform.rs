@@ -5,8 +5,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::names::{self, drawn_ident, drawn_lower, guess_type, name_key, qualify};
 use super::{
-    Choice, Column, Decision, FkNaming, ForeignKey, Issue, Names, Origin, Outdated, Overrides, RelNaming,
-    Relation, RelationKind, Schema, Settings, TableId, View,
+    AttrSource, Choice, Column, Decision, FkNaming, ForeignKey, Issue, Names, Origin, Outdated, Overrides,
+    RelNaming, Relation, RelationKind, Schema, Settings, TableId, View,
 };
 use crate::cardinality::{Card, Count, Links, RELATIONSHIPS, label_and_role, parse_card, walk_ends};
 use crate::document::Document;
@@ -383,6 +383,9 @@ impl<'a> Transformer<'a> {
             default: None,
             check: None,
             group: None,
+            source: None,
+            merged: None,
+            role: String::new(),
             uid: self.next_uid,
         }
     }
@@ -772,6 +775,8 @@ impl<'a> Transformer<'a> {
             c.default = leaf.default.clone().filter(|d| !d.trim().is_empty());
             c.check = leaf.check.clone().filter(|d| !d.trim().is_empty());
             c.group = leaf.group.clone().or_else(|| attr.group.clone()).map(|g| format!("{owner}/{g}"));
+            c.source =
+                (!owner.is_empty()).then(|| AttrSource { owner: owner.to_string(), name: leaf.name.clone() });
             out.push(c);
         }
         out
@@ -1396,14 +1401,14 @@ impl<'a> Transformer<'a> {
         self.home.get(ent).cloned().unwrap_or_default()
     }
 
-    /// The key columns of an entity's relation: (name, type, guessed).
-    fn key_of(&self, ent: &str) -> Vec<(String, String, bool)> {
+    /// The key columns of an entity's relation: (name, type, guessed, the attribute it holds).
+    fn key_of(&self, ent: &str) -> Vec<(String, String, bool, Option<AttrSource>)> {
         let Some(first) = self.homes(ent).first().copied() else { return vec![] };
         self.table(first)
             .columns
             .iter()
             .filter(|c| c.pk)
-            .map(|c| (c.name.clone(), c.ty.clone(), c.guessed))
+            .map(|c| (c.name.clone(), c.ty.clone(), c.guessed, c.source.clone()))
             .collect()
     }
 
@@ -1631,7 +1636,7 @@ impl<'a> Transformer<'a> {
                 .position(|c| !(c.pk && c.origin == Origin::ForeignKey))
                 .unwrap_or(r.columns.len())
         };
-        for (k_name, k_type, k_guessed) in &key {
+        for (k_name, k_type, k_guessed, k_source) in &key {
             let name = if !o.role.is_empty() {
                 if key.len() == 1 {
                     self.column_ident(o.role)
@@ -1655,6 +1660,11 @@ impl<'a> Transformer<'a> {
                 ex.nullable = ex.nullable && o.nullable;
                 ex.origin = Origin::ForeignKey;
                 ex.ref_ent = ref_ent.to_string();
+                if ex.source.is_none() {
+                    ex.source = k_source.clone();
+                } else if ex.source != *k_source {
+                    ex.merged = k_source.clone();
+                }
                 if ex.guessed {
                     ex.ty = k_type.clone();
                     ex.guessed = *k_guessed;
@@ -1678,6 +1688,8 @@ impl<'a> Transformer<'a> {
             c.origin = Origin::ForeignKey;
             c.qualifier = qualifier.to_string();
             c.ref_ent = ref_ent.to_string();
+            c.source = k_source.clone();
+            c.role = o.role.to_string();
             if let Some(ei) = existing
                 && o.role.is_empty()
                 && !qualified
@@ -2000,7 +2012,7 @@ impl<'a> Transformer<'a> {
                 names = self.add_key_fk(rel, &s.id, "", KeyFk { pk, nullable, ..KeyFk::new(reason.clone()) });
                 let idx = occurrence(sides, i);
                 let key = self.key_of(&s.id);
-                for (j, (k_name, _, _)) in key.iter().enumerate() {
+                for (j, (k_name, _, _, _)) in key.iter().enumerate() {
                     let new = format!("{k_name}_{idx}");
                     let Some(nm) = names.get(j).cloned() else { continue };
                     if self.table(rel).col(&new).is_none() {

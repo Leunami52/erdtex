@@ -46,7 +46,7 @@ export interface CardField {
 
 export type Field =
   | { type: "text"; text: string; button: string | null; tip: string }
-  | { type: "problem"; severity: "error" | "warning" | "hint"; message: string; fix: string | null }
+  | { type: "problem"; severity: "error" | "warning" | "hint"; message: string; fix: string | null; normalise: number | null }
   | { type: "check"; text: string; value: boolean; enabled: boolean; tip: string }
   | { type: "choice"; items: Item[]; current: string; editable: boolean; tip: string }
   | { type: "line"; value: string; placeholder: string; tip: string }
@@ -59,7 +59,19 @@ export type Field =
   | ({ type: "card" } & CardField)
   | { type: "attributes"; rows: AttrRow[] }
   | { type: "lineage"; rows: LineageRow[] }
+  | { type: "fds"; rows: FdRow[]; implied: string[]; names: string[] }
   | { type: "code"; text: string };
+
+/** A functional dependency of the element (`panel::FdRow`). */
+export interface FdRow {
+  /** the \fd element's key: the field ids are `fd.<key>` and `fd.remove.<key>` */
+  key: number;
+  text: string;
+  /** names that mean nothing usable here */
+  bad: string[];
+  /** what is wrong with it as a whole, else "" */
+  malformed: string;
+}
 
 /** A row of the list of all attributes of an entity or object type (`panel::LineageRow`). */
 export interface LineageRow {

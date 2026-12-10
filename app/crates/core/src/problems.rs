@@ -6,7 +6,7 @@ use std::fmt::Write;
 
 use crate::editor::Editor;
 use crate::model::{Body, Element, ElementKey};
-use crate::rules::{self, Problem, Severity};
+use crate::rules::{self, Fix, Problem, Severity};
 
 /// The colours of the three severities (as the Python app's canvas).
 pub fn severity_color(s: Severity) -> &'static str {
@@ -53,6 +53,7 @@ pub fn describe(el: &Element) -> String {
         Body::Raw(_) => "raw text".into(),
         Body::Point(_) => "point".into(),
         Body::Attributes(_) => "attributetree".into(),
+        Body::Fd(fd) => format!("fd {}: {}", fd.node, fd.text()),
         Body::Note(_) => "note".into(),
         Body::Subdomain(_) => "subdomain".into(),
         Body::Grid(_) => "grid".into(),
@@ -70,6 +71,8 @@ pub struct Listed {
     pub fix: Option<String>,
     /// the rule in the rule books, empty where none is written yet
     pub rule: &'static str,
+    /// the fix is *Normalise…* with this FD: the page opens its preview
+    pub normalise: Option<ElementKey>,
 }
 
 /// What the panel lists: the problems shown (hints only if wanted), a summary such as
@@ -91,6 +94,7 @@ pub fn listed(ed: &mut Editor, hints: bool) -> (Vec<Listed>, String, usize) {
                 text,
                 fix: p.fix.as_ref().map(|f| f.title.clone()),
                 rule: p.rule,
+                normalise: p.fix.as_ref().and_then(Fix::normalise),
             }
         })
         .collect();
@@ -118,7 +122,11 @@ pub fn fix(ed: &mut Editor, n: usize, hints: bool) -> bool {
 
 /// Applies every fix listed, as one step; how many.
 pub fn fix_all(ed: &mut Editor, hints: bool) -> usize {
-    let fixable: Vec<Problem> = shown(ed, hints).into_iter().filter(|p| p.fix.is_some()).collect();
+    // *Normalise…* only after its preview, one at a time
+    let fixable: Vec<Problem> = shown(ed, hints)
+        .into_iter()
+        .filter(|p| p.fix.as_ref().is_some_and(|f| f.normalise().is_none()))
+        .collect();
     if fixable.is_empty() {
         return 0;
     }

@@ -400,7 +400,8 @@ impl<'a> Layout<'a> {
                 }
                 Ok(())
             }
-            Body::Setup(_) => Ok(()),
+            // not drawn (yet): shown in the Element pane of their element
+            Body::Setup(_) | Body::Fd(_) => Ok(()),
         }
     }
 }

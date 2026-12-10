@@ -259,6 +259,11 @@ def examples(u: User, tmp: Path):
     u.d.call("window.__erdtex.run('a_close_tab')")
     u.d.frames(3)
     check(not u.state()["question"] and len(u.state()["tabs"]) == before + 1, "unchanged, it closes without asking")
+    u.d.call("window.__erdtex.run('a_example_fd')")
+    wait(lambda: tab()["name"] == "workshop.erd", 10)
+    check(tab()["kind"] == "er" and "\\fd{customer}{Zip -> Town}" in u.text(), "the sample with FDs to normalise")
+    u.d.call("window.__erdtex.run('a_close_tab')")
+    u.d.frames(3)
     u.d.call("window.__erdtex.run('a_example_er')")   # back to the ER sample
     wait(lambda: tab()["name"] == "festival.erd", 10)
     u.d.call("window.__erdtex.select(['person'])")

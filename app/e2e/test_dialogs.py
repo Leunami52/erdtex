@@ -279,6 +279,72 @@ def relational(u: User):
     check(not u.shown("[data-testid=relational]"), "Close")
 
 
+def normal_forms(u: User):
+    """The Normal forms tab: only with FDs; the relation's normal form, keys and the FD that breaks the next."""
+    u.d.call("window.__erdtex.load(args[0], 'er')", r"\entity{e}(0,0){Employee}\attributes{e}{*EmpNo, Name}")
+    u.d.frames(3)
+    u.keys("Control", "Shift", "e")
+    check(u.shown("[data-testid=relational]"), "the window opens")
+    check(not u.d.js("return !!document.querySelector('[data-testid=rm-normal-tab]')"), "no Normal forms tab without FDs")
+    u.d.call("window.__erdtex.load(args[0], 'er')",
+             r"\entity{e}(0,0){Employee}\attributes{e}{*EmpNo, Name, Zip, City}\fd{e}{Zip -> City}")
+    u.d.frames(3)
+    check(u.shown("[data-testid=rm-normal-tab]"), "the tab shows with an FD")
+    u.press_css("[data-testid=rm-normal-tab]")
+    rel = u.d.js("const f = document.querySelector('[data-testid=rm-normal] [data-relation=Employee]');"
+                 "return f && [f.querySelector('.nf-form').textContent, f.querySelector('[data-rule]').dataset.rule,"
+                 " f.querySelector('[data-testid=rm-breaking]').firstChild.textContent.trim()]")
+    check(rel == ["2NF", "NF-5", "Zip -> City"], f"Employee in 2NF, Zip -> City breaks 3NF ({rel})")
+    unenforced = u.d.js("return [...document.querySelectorAll('[data-testid=rm-normal] .fd.unenforced')].map(b => b.textContent)")
+    check(unenforced == ["Zip -> City"], f"the FD isn't enforced by a key ({unenforced})")
+    # the whole schema decomposed: a preview in the output
+    # (in the format chosen last: LaTeX writes Employee\\_Zip)
+    out = lambda: u.d.js("return document.querySelector('[data-testid=rm-output]').value").replace("\\_", "_")  # noqa: E731
+    u.select_in("[data-testid=rm-decomposition]", "3nf")
+    check("Employee_Zip" in out() and u.shown("[data-testid=rm-decomposed]"), "3NF synthesis in the output")
+    u.select_in("[data-testid=rm-decomposition]", "")
+    check("Employee_Zip" not in out(), "and back to the schema of the diagram")
+    # Normalise… from the tab: the preview, the names, Apply, Undo
+    before = u.text()
+    u.press_css("[data-testid=rm-breaking] [data-normalise]")
+    check(u.shown("[data-testid=normalise]"), "Normalise… opens its preview")
+    cure = u.d.js("return document.querySelector('[data-testid=normalise-explanation]').dataset.cure")
+    after = u.d.js("return [...document.querySelectorAll('[data-testid=normalise-after] li')].map(l => l.textContent)")
+    check(cure == "split" and any(a.startswith("Zip : {(_Zip_") for a in after), f"a split, with the relations afterwards ({cure}, {after})")
+    check(u.d.js("return document.querySelector('[data-testid=normalise] svg') !== null"), "and the diagram afterwards")
+    u.d.js("const i = document.querySelector('[data-testid=normalise-entity]'); i.value = 'Employee';"
+           "i.dispatchEvent(new Event('input', {bubbles: true}))")
+    u.d.frames(3)
+    disabled = u.d.js("return document.querySelector('[data-testid=normalise-apply]').disabled")
+    check(disabled and u.shown("[data-testid=normalise-error]"), "a name in use is refused")
+    u.d.js("const i = document.querySelector('[data-testid=normalise-entity]'); i.value = 'Town';"
+           "i.dispatchEvent(new Event('input', {bubbles: true}))")
+    u.d.frames(3)
+    u.press_css("[data-testid=normalise-apply]")
+    text = u.text()
+    check(not u.shown("[data-testid=normalise]") and r"\entity{town}" in text and r"\fd" not in text,
+          "Apply changes the diagram")
+    check(not u.d.js("return !!document.querySelector('[data-testid=rm-normal-tab]')"), "no FDs left: no Normal forms tab")
+    u.d.call("window.__erdtex.run('a_undo')")
+    u.d.frames(3)
+    check(u.text() == before, "one step for Undo")
+    u.press_css("[data-testid=relational] .x")
+    # from the Problems pane: its fix opens the preview (hints shown: Preferences turned them off)
+    u.d.js("const c = document.querySelector('[data-testid=problems] .bar input[type=checkbox]'); if (!c.checked) c.click()")
+    u.d.frames(3)
+    rows = u.d.js("return [...document.querySelectorAll('[data-testid=problems] li .message')].map(m => m.textContent)")
+    k = next((i for i, r in enumerate(rows) if "not 3NF" in r), -1)
+    check(k >= 0, f"the hint in the Problems pane ({rows})")
+    if k >= 0:
+        u.d.js(f"document.querySelectorAll('[data-testid=problems] li .message')[{k}].closest('button').click()")
+        u.d.frames(2)
+        u.d.js("[...document.querySelectorAll('[data-testid=problems] .bar button')].find(b => b.textContent === 'Fix').click()")
+        u.d.frames(3)
+        check(u.shown("[data-testid=normalise]"), "Fix opens Normalise…")
+        u.keys("Escape")
+        check(not u.shown("[data-testid=normalise]") and u.text() == before, "Escape closes it, nothing changed")
+
+
 def convert(u: User, tmp: Path):
     gsm = tmp / "aspects.gsmd"
     shutil.copy(REPO / "app/test_diagrams/ensemble.gsmd", gsm)
@@ -330,7 +396,7 @@ def main() -> int:
     try:
         d.frames(3)
         d.call("window.__erdtex.setMode('light')")
-        for part in (preferences, relational):
+        for part in (preferences, relational, normal_forms):
             print(f"-- {part.__name__}")
             part(u)
         print("-- convert")

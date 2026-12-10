@@ -411,9 +411,12 @@ fn an_entity_lists_all_its_attributes_inherited_ones_with_their_trace() {
         \\entity{emp}(0,-4){Employee}\n\\attributes{emp}{Salary}\n\\link{emp}{i}\n";
     let mut ed = editor(text, Kind::Er);
     let f = select(&mut ed, "emp");
-    let rows = match f.rows.last().map(|r| &r.field) {
+    // below the problems, followed by the functional dependencies
+    let ids: Vec<&str> = f.rows.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids.get(ids.len().saturating_sub(2)..), Some(&["lineage", "fds"][..]), "{ids:?}");
+    let rows = match f.rows.iter().find(|r| r.id == "lineage").map(|r| &r.field) {
         Some(Field::Lineage(rows)) => rows.clone(),
-        other => panic!("no lineage row at the bottom: {other:?}"),
+        other => panic!("no lineage row: {other:?}"),
     };
     let names: Vec<(&str, bool, &str)> =
         rows.iter().map(|r| (r.name.as_str(), r.key, r.from.as_str())).collect();
@@ -422,7 +425,9 @@ fn an_entity_lists_all_its_attributes_inherited_ones_with_their_trace() {
     assert!(rows[1].target.ends_with(":0"));
     // the supertype has only its own; a relationship has no such list
     let f = select(&mut ed, "person");
-    assert!(matches!(f.rows.last().map(|r| &r.field), Some(Field::Lineage(rows)) if rows.len() == 2));
+    assert!(
+        matches!(f.rows.iter().find(|r| r.id == "lineage").map(|r| &r.field), Some(Field::Lineage(rows)) if rows.len() == 2)
+    );
 }
 
 #[test]

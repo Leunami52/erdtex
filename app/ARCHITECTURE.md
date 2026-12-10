@@ -49,7 +49,9 @@ In the direction of their dependencies; a module only uses those above it:
 | `svg` | A layout as SVG, text as glyph outlines or as `<text>`: a `Writer` decides what is drawn (colours, double lines, arrows, glyphs, underlines) and paints through a `Painter`, one for each form |
 | `subdomains` | Which box an element lies in (from the layout) |
 | `lineage` | Every attribute of an entity or object type, its own and the inherited ones (IS_A, CAN_BE; GSM generalization, specialization), each with where it is defined and every chain it is inherited along (the Element pane's list) |
+| `fd` | Functional dependencies (`\fd{id}{X -> Y}`): which names an FD may use on an element, what each means, and what is wrong with it (ER-45 to ER-48, GSM-13); renaming an attribute renames it in the FDs |
 | `relational` | ER -> relational schema with its decisions, each naming its rule (`Decision::rule`, see below); `names` (identifiers, type guesses), `format` (text, LaTeX, Markdown, SQL for PostgreSQL, Oracle and SQLite) |
+| `normal` | Normal forms: the written FDs translated to each relation's columns, with those implied by its keys; closure, candidate keys, minimal cover, the normal form and the FDs that break the next one; the whole schema by 3NF synthesis or BCNF decomposition |
 | `gsm2er` | GSM -> a new ER diagram, with the questions it asks (each naming its rule, `ConversionChoice::rule`) and a report |
 | `newdefaults` | What new diagrams start with; checking style values |
 | `shortcuts` | The table of commands and their default keys, as Qt writes them; conflicts |
@@ -59,6 +61,7 @@ In the direction of their dependencies; a module only uses those above it:
 | `problems` | The Problems panel: rule check and layout warnings, fixes, the badges on the canvas |
 | `rmwindow` | The Relational Schema / SQL window: output, decisions with each option's relations, data types |
 | `export` | The LaTeX job's wrapper and reading pdflatex's errors, the `\input` line, the editor rendering as SVG |
+| `normalise` | *Normalise…*: an FD cured in the ER diagram (a new entity type, an attribute moved, a cardinality), planned on a copy for the preview and applied as one step |
 | `arrange` | Arranging: the diagram as a graph (exact sizes, each attribute list's box on all eight sides, subdomain boxes, generalisation order), an arrangement written back (positions on a 0.05 cm grid, list sides, way points, boxes as rectangles, the helper grid fitted), and the quality figures measured on the layout; JSON for the page behind the `json` feature |
 
 ### The layout engine
@@ -139,6 +142,21 @@ blanked), marks such a decision `Decision::stored`, and lists the options nobody
 `store_answers` writes all of them, and the settings into `\setup`; `Conversion::outdated` lists the `er=`
 options no question used. In both cases `rules` reports outdated options as hints with a fix that removes
 the option (REL-26, G2E-14); the window and the dialog list them with *Remove*.
+
+**Functional dependencies (4.3.0).** An FD is an element of its own (`Body::Fd`, written after its
+element's attributes), so it keeps its place in the file, has an `ElementKey` and is undone like any
+other. Names are checked by name only in `fd.rs`; the columns come later: each relation's columns carry
+where they came from (`Column::source`: the element and attribute, or the participant's key, with
+`merged` and `role` where the transformation joined or renamed them), and `normal::analyse` translates
+the FDs through it, so the analysis follows every decision of the Relational Schema window. An FD whose
+names end up in different relations is reported as not checked. The algorithms work on sets of column
+names. Candidate keys: the columns no FD determines belong to every key, the others are tried by size,
+supersets of keys skipped, with a bound on the number of tries (`KEY_SEARCH_LIMIT`; past it the report
+says the keys may be incomplete); the decompositions search subsets only of pieces up to 14 columns. `normalise::plan` decides the cure from the FD and the relation's keys
+(`Written::unenforced`: no key implies the FD), builds the result on a copy of the document, and the
+dialog shows that copy's relations and drawing; `apply` puts the copy in place as one undoable step.
+Diagrams without FDs pass none of this: the Normal forms tab, the hints and the pane's section only
+appear where an FD is written.
 
 ## The window
 
