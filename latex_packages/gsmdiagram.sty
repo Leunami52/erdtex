@@ -50,7 +50,7 @@
 % See gsmdiagram-manual.pdf for the full documentation.
 
 \NeedsTeXFormat{LaTeX2e}[2020/10/01]
-\ProvidesPackage{gsmdiagram}[2026/11/07 v3.0.2 GSM (Generic Semantic Model) diagrams]
+\ProvidesPackage{gsmdiagram}[2026/12/10 v3.1.0 GSM (Generic Semantic Model) diagrams]
 
 \RequirePackage{tikz}
 \usetikzlibrary{calc,positioning,shapes.geometric,arrows.meta,backgrounds,patterns}
@@ -120,6 +120,8 @@
   sans serif/.initial              = false,  % all text of the diagrams
   sans serif/.default              = true,
   rule warnings/.initial           = true,  % warn about GSM rule violations
+  er attr names/.initial           = auto,  % the GSM -> ER conversion's settings, written by the
+  er keys/.initial                 = true,  % desktop editor (ignored here)
   grid color/.initial              = gray!25,
   grid label color/.initial        = gray!55,
   .unknown/.code={\PackageError{gsmdiagram}{Unknown style key
@@ -295,6 +297,7 @@
   color/.code       = {\gsm@tint{#1}\gsm@addtikzx{fill=\gsm@tinted}},
   colour/.forward to = /gsm/node/color,
   label pos/.store in = \gsm@lpos,     % aggregations and groupings
+  er/.code          = {},              % an answer of the GSM -> ER conversion (desktop editor)
 }
 \def\gsm@resetnode{\gsm@tikz{}\edef\gsm@lpos{\gsm@val{aggr label pos}}}
 
@@ -437,6 +440,7 @@
 \pgfkeys{
   /gsm/edge/.is family, /gsm/edge,
   .unknown/.code         = {\gsm@forward{#1}},
+  er/.code               = {},           % an answer of the GSM -> ER conversion (desktop editor)
   label pos/.store in    = \gsm@lblpos,
   label side/.store in   = \gsm@lblside,
   label segment/.store in= \gsm@lblseg,

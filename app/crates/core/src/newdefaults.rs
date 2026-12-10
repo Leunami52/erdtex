@@ -10,9 +10,10 @@ use crate::colors::parse_color;
 use crate::document::{Document, Kind};
 use crate::model::{Body, Options, Setup};
 use crate::style::defaults;
-use crate::text::{is_space, py_decimal, strip};
+use crate::text::{digit, is_space, strip};
 
-/// A main choice, offered as a switch.  The first choice is the packages' default.
+/// A main choice, offered as a switch.  The first choice is the packages' default; `start` is the
+/// program's, for new diagrams when nothing is kept in the settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Toggle {
     pub key: &'static str,
@@ -20,6 +21,7 @@ pub struct Toggle {
     /// (value, text)
     pub choices: &'static [(&'static str, &'static str)],
     pub kinds: &'static [Kind],
+    pub start: &'static str,
 }
 
 const ER: &[Kind] = &[Kind::Er];
@@ -31,42 +33,49 @@ pub const TOGGLES: &[Toggle] = &[
         title: "Font",
         choices: &[("false", "serif"), ("true", "sans-serif")],
         kinds: &[Kind::Er, Kind::Gsm],
+        start: "true", // sans-serif in new diagrams (the packages stay serif)
     },
     Toggle {
         key: "isa shape",
         title: "IS_A shape",
         choices: &[("hexagon", "hexagon"), ("diamond", "diamond")],
         kinds: ER,
+        start: "hexagon",
     },
     Toggle {
         key: "constraint style",
         title: "IS_A type shown as",
         choices: &[("letters", "letters: cd"), ("words", "words: complete, disjoint")],
         kinds: ER,
+        start: "letters",
     },
     Toggle {
         key: "attribute style",
         title: "Attributes",
         choices: &[("compact", "compact lists"), ("chen", "ovals (Chen)")],
         kinds: ER,
+        start: "compact",
     },
     Toggle {
         key: "show types",
         title: "Data types",
         choices: &[("false", "hidden"), ("true", "shown")],
         kinds: ER,
+        start: "false",
     },
     Toggle {
         key: "card notation",
         title: "Cardinality notation",
         choices: &[("n", "n-notation: 1, c, n, cn"), ("minmax", "min-max: (0,*), (1,1), …")],
         kinds: ER,
+        start: "n",
     },
     Toggle {
         key: "card symbols",
         title: "Cardinalities drawn as",
         choices: &[("labels", "labels"), ("crowsfoot", "crow's foot symbols")],
         kinds: ER,
+        start: "labels",
     },
 ];
 
@@ -141,7 +150,7 @@ pub fn key_type(key: &str) -> &'static str {
 /// `-?(\d+\.?\d*|\.\d+)` at the start: its length in chars.
 fn number_at(chars: &[char]) -> Option<usize> {
     let mut i = usize::from(chars.first() == Some(&'-'));
-    let digits = |from: usize| chars.iter().skip(from).take_while(|c| py_decimal(**c).is_some()).count();
+    let digits = |from: usize| chars.iter().skip(from).take_while(|c| digit(**c).is_some()).count();
     let int = digits(i);
     if int > 0 {
         i += int;
@@ -203,6 +212,14 @@ pub fn toggles(kind: Kind) -> Vec<&'static Toggle> {
     TOGGLES.iter().filter(|t| t.kinds.contains(&kind)).collect()
 }
 
+/// The program's default of a key for new diagrams: a main choice's `start`, else the packages'.
+pub fn program_default(kind: Kind, key: &str) -> Option<&'static str> {
+    match TOGGLES.iter().find(|t| t.key == key) {
+        Some(t) => Some(t.start),
+        None => default_value(kind, key),
+    }
+}
+
 /// The packages' default of a key (`None` for keys the packages don't have).
 pub fn default_value(kind: Kind, key: &str) -> Option<&'static str> {
     if let Some(t) = TOGGLES.iter().find(|t| t.key == key) {
@@ -246,9 +263,9 @@ pub fn setting_name(kind: Kind, key: &str) -> String {
     format!("new diagram/{}/{key}", kind.name())
 }
 
-/// What the app keeps; the packages' default if nothing, or nothing valid, is kept.
+/// What the app keeps; the program's default if nothing, or nothing valid, is kept.
 pub fn stored_value(get: &dyn Fn(&str) -> Option<String>, kind: Kind, key: &str) -> String {
-    let default = default_value(kind, key).unwrap_or("").to_string();
+    let default = program_default(kind, key).unwrap_or("").to_string();
     let value = get(&setting_name(kind, key)).unwrap_or_else(|| default.clone());
     if let Some(t) = toggles(kind).iter().find(|t| t.key == key)
         && !t.choices.iter().any(|(v, _)| *v == value)

@@ -33,6 +33,7 @@ INCLUDE = [
     "tools/check_rust.sh",
     "tools/check_packages.sh",
     "tools/check_sql.py",
+    "tools/compare_latex.py",
     "tools/licenses.sh",
     "tools/public_tree.py",
     "tools/release_github.sh",
@@ -43,17 +44,11 @@ INCLUDE = [
 ]
 # ... except these (prefixes)
 EXCLUDE = [
-    "app/oracle/",           # the comparison with the Python app, which stays private
-    "app/crates/oracle/",
-    "app/e2e/python_canvas.py",
     "latex_packages/tests/v1/",           # converted course diagrams
     "latex_packages/tests/v1_files.tex",
 ]
 # files of the public tree that are changed on the way: path -> [(old, new)]
-PATCHES = {
-    # the workspace without the comparison's crate
-    "app/Cargo.toml": [('"crates/oracle", ', "")],
-}
+PATCHES: dict[str, list[tuple[str, str]]] = {}
 
 # words that must not appear (case-insensitive, whole words)
 DENIED_WORDS = [

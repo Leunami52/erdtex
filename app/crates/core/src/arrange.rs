@@ -16,7 +16,7 @@ use crate::model::{AttrItem, Body, Coord, ElementKey};
 use crate::style::LabelLanguage;
 use crate::subdomains::{SubdomainBox, boxes_of, members};
 use crate::svg::bbox;
-use crate::text::py_round;
+use crate::text::round_to;
 
 /// x0, y0, x1, y1.
 pub type Rect = (f64, f64, f64, f64);
@@ -454,7 +454,7 @@ pub struct Arrangement {
 }
 
 fn round(v: f64) -> f64 {
-    py_round((v * 20.0).round() / 20.0, 2) // to 0.05 cm: tidy numbers in the file
+    round_to((v * 20.0).round() / 20.0, 2) // to 0.05 cm: tidy numbers in the file
 }
 
 fn coord(x: f64, y: f64) -> Coord {

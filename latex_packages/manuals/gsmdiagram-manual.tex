@@ -29,9 +29,9 @@
 \newcommand\opt[1]{\texttt{[}#1\texttt{]}}
 
 \title{\textbf{gsmdiagram} --- GSM diagrams for \LaTeX\\[2pt]
-  \large Generic Semantic Model, version 3.0.2}
+  \large Generic Semantic Model, version 3.1.0}
 \author{Leunami52}
-\date{2026-11-07}
+\date{2026-12-10}
 
 \begin{document}
 \maketitle
@@ -323,6 +323,11 @@ with \verb|\gsmsetup{rule warnings=false}| or the environment option
 
 The desktop editor checks all of this and more, such as cycles of IS-A edges and the common
 root of a subtype's IS-A paths (see its README).
+
+\paragraph{What the desktop editor stores.} Its conversion to an ER diagram stores its answers in the
+GSM diagram: the option \texttt{er=}\meta{answer} on the elements its questions are about, and
+\texttt{er attr names} and \texttt{er keys} in \cs{setup}. The package accepts them and ignores them,
+so such diagrams compile unchanged (since version 3.1).
 
 % =====================================================================
 \section{Style parameters}

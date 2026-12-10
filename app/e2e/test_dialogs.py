@@ -237,6 +237,17 @@ def relational(u: User):
     u.keys("Control", "z")
     check("rm=table" not in u.text(), "undone")
 
+    # a choice stored in the diagram is marked; one that no longer applies is listed, with Remove
+    u.load(r"\entity{a}(0,0){A}\attributes{a}{*An}\entity{b}(8,0){B}\attributes{b}{*Bn}"
+           r"\relationship[rm=b]{r}(4,0){r}\link{a}{r}{c}\link{r}{b}{c}"
+           r"\relationship[rm=fold]{s}(4,-3){s}\link{a}{s}{1}\link{s}{b}{n}")
+    marked = u.d.js("return document.querySelectorAll('[data-testid=relational] .stored').length")
+    rows = u.d.js("return document.querySelector('[data-testid=rm-outdated]')?.textContent ?? ''")
+    check(marked == 1 and "rm=fold" in rows, f"stored choices marked, outdated ones listed ({marked}, {rows!r})")
+    u.press_css("[data-testid=rm-outdated] button[data-remove='s:rm']")
+    check("rm=fold" not in u.text() and u.d.js("return document.querySelector('[data-testid=rm-outdated]') === null"),
+          "Remove takes the outdated choice out of the diagram")
+
     u.load(EXAMPLES["EX"]["hosts_1m"])
     check(u.d.js("return document.querySelectorAll('[data-testid=relational] input[type=radio]').length") == 0,
           "optional alternatives are collapsed")
@@ -295,6 +306,20 @@ def convert(u: User, tmp: Path):
           f"a new, unsaved ER tab named after the GSM file ({tab})")
     check("diamond" in u.text(), "with the defaults of new ER diagrams (isa shape from Preferences)")
     check(gsm.read_bytes() == before, "the GSM file is untouched")
+    # the answers went into the GSM diagram (unsaved): the next conversion starts with them
+    u.d.call("window.__erdtex.run('a_prev_tab')")
+    u.d.frames(3)
+    st = u.state()
+    gtab = st["tabs"][st["current"]]
+    check(gtab["kind"] == "gsm" and gtab["modified"] and "er=" in u.text() and "er attr names=type" in u.text(),
+          f"the answers are stored in the GSM diagram ({gtab})")
+    u.d.call("window.__erdtex.run('a_convert')")
+    u.d.frames(3)
+    stored = u.d.js("return document.querySelectorAll('[data-testid=convert] .stored').length")
+    names = u.d.js("return document.querySelector('[data-testid=convert-names]').value")
+    check(stored > 0 and names == "type", f"the next conversion marks them stored ({stored}, {names})")
+    u.d.js("[...document.querySelectorAll('[data-testid=convert] .buttons button')].find(b => b.textContent === 'Cancel').click()")
+    u.d.frames(3)
 
 
 def main() -> int:

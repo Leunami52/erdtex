@@ -19,12 +19,12 @@ Address: key Address ID added (GSM has no keys)
 % (GSM has no keys or cardinalities: check them)
 \entity{person}(0,5.2){Person}
 \attributes[anchor=north]{person}{*Person ID, Name, born on, /age}
-\entity{musician}(-3.2,0.6){Musician}
+\entity{musician}(-3.3,0.7){Musician}
 \entity{crew}(2.6,1.3){Crew}
 \entity{volunteer}(6.5,1.3){Volunteer}
 \entity{band}(1.3,-3.9){Band}
 \attributes[anchor=south]{band}{*Band ID}
-\entity{festival}(11,-3.9){Festival}
+\entity{festival}(11.1,-3.9){Festival}
 \attributes[anchor=east]{festival}{*Festival ID, Title}
 \entity{address}(-5.9,5.2){Address}
 \attributes[anchor=west]{address}{*Address ID, Street, City}
@@ -35,7 +35,7 @@ Address: key Address ID added (GSM has no keys)
 \relationship{plays}(-4.9,-1){plays}
 \link{musician}{plays}{cn}
 \link{instrument}{plays}{cn}
-\relationship{genres}(-0.6,-5.5){genres}
+\relationship{genres}(-0.7,-5.5){genres}
 \link{band}{genres}{cn}
 \link{genre}{genres}{cn}
 \relationship{presents}(6.5,-3.9){presents}

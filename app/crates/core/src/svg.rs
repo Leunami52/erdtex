@@ -66,7 +66,7 @@ fn rgb_to_hls(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
     } else {
         4.0 + gc - rc
     };
-    (crate::text::py_mod(h / 6.0, 1.0), l, s)
+    ((h / 6.0).rem_euclid(1.0), l, s)
 }
 
 /// Python's `colorsys.hls_to_rgb`.
@@ -77,7 +77,7 @@ fn hls_to_rgb(h: f64, l: f64, s: f64) -> Rgb {
     let m2 = if l <= 0.5 { l * (1.0 + s) } else { l + s - (l * s) };
     let m1 = 2.0 * l - m2;
     let v = |hue: f64| {
-        let hue = crate::text::py_mod(hue, 1.0);
+        let hue = (hue).rem_euclid(1.0);
         if hue < 1.0 / 6.0 {
             m1 + (m2 - m1) * hue * 6.0
         } else if hue < 0.5 {

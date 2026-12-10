@@ -12,9 +12,9 @@ It runs on the desktop (Linux and Windows) and in the browser. How it is built:
 
 | System | File | Needs |
 |---|---|---|
-| Debian, Ubuntu (22.04 and newer) | `ERDTeX-4.1.0-amd64.deb`: `sudo apt install ./ERDTeX-4.1.0-amd64.deb` | WebKitGTK 4.1 (installed with it) |
-| Fedora | `ERDTeX-4.1.0-x86_64.rpm`: `sudo dnf install ./ERDTeX-4.1.0-x86_64.rpm` | WebKitGTK 4.1 (installed with it) |
-| Windows 10 and 11 (64-bit) | `ERDTeX-4.1.0-setup.exe` (for the current user, no administrator rights) | WebView2 (part of Windows 11; the installer fetches it where it is missing) |
+| Debian, Ubuntu (22.04 and newer) | `ERDTeX-4.2.0-amd64.deb`: `sudo apt install ./ERDTeX-4.2.0-amd64.deb` | WebKitGTK 4.1 (installed with it) |
+| Fedora | `ERDTeX-4.2.0-x86_64.rpm`: `sudo dnf install ./ERDTeX-4.2.0-x86_64.rpm` | WebKitGTK 4.1 (installed with it) |
+| Windows 10 and 11 (64-bit) | `ERDTeX-4.2.0-setup.exe` (for the current user, no administrator rights) | WebView2 (part of Windows 11; the installer fetches it where it is missing) |
 
 The packages add a menu entry and register `.erd` and `.gsmd` files, so they open with ERDTeX
 by double click. On Linux, Open, Save As and Export show the desktop's own file dialog (KDE's on Plasma,
@@ -257,9 +257,10 @@ commands have no keys by default; they can be given in *Preferences > Keyboard s
   your own LaTeX document, its language decides.
 * **Keyboard shortcuts:** see below.
 * **New ER diagrams, New GSM diagrams:** what new diagrams start with: the main choices (font, IS_A
-  shape, notation, ...) and every style key of the packages (colours, fonts, sizes). Existing
-  diagrams keep what they have; **Use for the open diagram** copies the values into the open one, which
-  can be undone.
+  shape, notation, ...) and every style key of the packages (colours, fonts, sizes). The font starts as
+  sans-serif, so new diagrams begin with `\setup{sans serif}`; the packages themselves stay serif, so
+  existing documents don't change. Existing diagrams keep what they have; **Use for the open diagram**
+  copies the values into the open one, which can be undone.
 * **Editor:** snapping, grid, hints, the gap between elements when arranging. **Output:** the LaTeX preamble, and what Export and Relational
   Schema start with.
 
@@ -330,10 +331,18 @@ Font License), and those of every library built into the program.
 * **Part of the above** makes an attribute a part of the one above it, **Not a part** undoes that.
   **Kind** makes the selected one multi-valued (`{email}`, stored in its own relation) or derived
   (`/age`, not stored). A derived attribute with a **formula** is computed by a view in the SQL script.
-  The formula is SQL as you write it, for all databases alike: with "quote all names" it has to quote
-  names itself.
+  The formula is SQL as you write it, for all databases alike; a name in it that is a column of the
+  relation (case ignored) is written as the script writes that column, quoted with "quote all names".
+  Functions (a name followed by `(`), text in `'…'` and names in `"…"` stay as written.
 * **Uniq.** marks a further candidate key (`+email` in the file). It isn't drawn, and becomes `UNIQUE` in
   SQL, where NULL stays allowed. A composite attribute counts as one key, with all its parts.
+* **Req.** makes the column NOT NULL (`!email`); a key always is. Below the table, for the attribute
+  selected: **Default** (its `DEFAULT`, SQL as written: `0`, `'new'`, `CURRENT_DATE`), **Check** (a
+  `CHECK` constraint, SQL; its names of columns are written as the script writes them) and **Unique
+  with** (a group name: the attributes of an element with the same group are one candidate key together,
+  `UNIQUE (street, town)`). In the file: `!price : numeric(8,2) [default=0, check={price >= 0}]`,
+  `street [unique=address]`; a Chen attribute has them as options. None of it is drawn. A derived
+  attribute takes none of them, a multi-valued one only the check (rule books ER-43, ER-44).
 * The key of a weak entity type is dashed by itself (it is unique only together with its owner's key),
   unless it depends on E alone.
 * **Attributes: ovals (Chen)**, in the diagram's settings, draws all lists as ovals, placed
@@ -408,6 +417,11 @@ the diagram, doesn't block editing, and follows every change.
   relationships with several `1` sides keyed by a candidate key. Versions up to 3.5 offered a second rule
   set; a file with `\setup{rm rules=db1}` from then keeps its results (generalisations not categorised,
   recursive relationships as a foreign key), though nothing offers it any more (rule book REL-22).
+* **Stored choices**: a decision whose choice is stored in the diagram says *stored in the diagram*, so
+  converting again gives the same schema. A stored choice that no longer fits the diagram (`rm=fold` on a
+  relationship type that has only two sides left, `rm=fk` on one that is no longer recursive, …) is
+  listed above the decisions with **Remove**, and is a hint with a fix in the Problems pane (REL-26);
+  meanwhile the decision takes its default.
 
 * **Cardinalities**: `(min,max)` counts at the entity it is written at; everything else
   (`1`, `c`, `n`, `cn`, `[a,b]`, `1..*`) counts from the opposite end. Key attributes on a relationship
@@ -447,8 +461,11 @@ all their options.
 
 *File → Convert to ER Diagram…* (GSM diagrams) builds an ER diagram from the GSM diagram, starting with
 the values of **Preferences > New ER diagrams** like any new diagram (in min-max, if that's your
-default). **The GSM diagram is only read**: the result opens as a new, unsaved diagram in a new tab
-(suggested name `<name>_er.erd`).
+default). The result opens as a new, unsaved diagram in a new tab (suggested name `<name>_er.erd`).
+**The answers are stored in the GSM diagram** (an undoable change, not saved by itself): `er=…` on the
+element each question is about, and the attribute names and keys settings in its `\setup`. The next
+conversion starts with them and marks them *stored in the diagram*; answers that no longer fit are listed
+in the dialog with **Remove**, and are a hint in the Problems pane (G2E-14).
 
 Mapping: abstract types and subtypes → entities; single-valued attributes to representable types →
 attributes; references between object types → relationships (target side 1, source side cn);
@@ -469,11 +486,11 @@ diagram, plus every assumption made. The rules of the conversion are in the rule
 
 | Book | Ids | What it describes |
 |---|---|---|
-| Modelling ER | `ER-1` … `ER-34` | what makes an ER diagram correct: the errors, warnings and hints of the *Problems* pane, with the fixes offered |
+| Modelling ER | `ER-1` … `ER-44` | what makes an ER diagram correct: the errors, warnings and hints of the *Problems* pane, with the fixes offered |
 | Modelling GSM | `GSM-1` … `GSM-12` | the same for GSM diagrams |
-| Drawing | `DRAW-1` … `DRAW-11` | the lines the editor refuses to draw |
-| GSM → ER | `G2E-1` … `G2E-13` | how *Convert GSM → ER* turns each element into ER, the questions it asks and their defaults |
-| ER → Relational | `REL-1` … `REL-22` | how the Relational Schema window turns an ER diagram into relations, its decisions and defaults |
+| Drawing | `DRAW-1` … `DRAW-14` | the lines the editor refuses to draw |
+| GSM → ER | `G2E-1` … `G2E-14` | how *Convert GSM → ER* turns each element into ER, the questions it asks and their defaults |
+| ER → Relational | `REL-1` … `REL-26` | how the Relational Schema window turns an ER diagram into relations, its decisions and defaults |
 | Notations | `NOT-1` … `NOT-6` | cardinality notations, crow's foot symbols, generalisation letters, the symbols of ER and GSM diagrams, and the terms the books use |
 
 Each page has the same parts: the rule in one sentence (**must**: an error, **should**: a warning or a

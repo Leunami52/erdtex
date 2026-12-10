@@ -10,7 +10,7 @@ use crate::colors::parse_color;
 use crate::geometry::{self as g, PathOp, Pt, Segment, Shape, shorten_end};
 use crate::latex_text::font_switches;
 use crate::model::{Edge, Options, endpoint_id, parse_coord_list};
-use crate::text::{py_float, py_int, py_mod, round_half_even, strip};
+use crate::text::{integer, number, strip};
 
 /// How an edge is drawn.
 pub(super) struct EdgeStyle {
@@ -171,11 +171,11 @@ impl Layout<'_> {
             let b = bend.unwrap_or(0.0);
             let chord = g::angle_of(rb.0 - ra.0, rb.1 - ra.1);
             let out = match out_a {
-                Some(v) => py_float(v)?,
+                Some(v) => number(v)?,
                 None => chord + b,
             };
             let inn = match in_a {
-                Some(v) => py_float(v)?,
+                Some(v) => number(v)?,
                 None => chord + 180.0 - b,
             };
             let start = sa.as_ref().map_or(fixed(pa), |s| s.border_angle(out));
@@ -408,11 +408,11 @@ impl Layout<'_> {
         } else {
             (seg.p3.0 - seg.p0.0, seg.p3.1 - seg.p0.1)
         };
-        let total = if ortho { crate::text::py_sum(segs.iter().map(Segment::length)) } else { vx.hypot(vy) };
+        let total = if ortho { (segs.iter().map(Segment::length)).sum::<f64>() } else { vx.hypot(vy) };
         let p = if placement == "inline" {
             0.5
         } else if let Some(cp) = opts.get("card pos").filter(|c| !c.is_empty()) {
-            let p = py_float(cp)?;
+            let p = number(cp)?;
             if b_end { 1.0 - p } else { p }
         } else {
             let dist = length(Some(or(opts.get("card dist"), Some(st.get("card dist"))).unwrap_or("")), 0.0);
@@ -472,7 +472,7 @@ impl Layout<'_> {
             let rpos = if rpos_text == "auto" {
                 if placement == "inline" && !card.is_empty() { if b_end { 0.75 } else { 0.25 } } else { 0.5 }
             } else {
-                py_float(&rpos_text)?
+                number(&rpos_text)?
             };
             let mut left =
                 choose_side(opts.get("role side").filter(|s| !s.is_empty()).unwrap_or("auto"), vx, vy);
@@ -555,8 +555,8 @@ impl Layout<'_> {
             if *k == card.edge_no {
                 continue;
             }
-            gl = gl.min(py_mod(a - th, 360.0));
-            gr = gr.min(py_mod(th - a, 360.0));
+            gl = gl.min((a - th).rem_euclid(360.0));
+            gr = gr.min((th - a).rem_euclid(360.0));
         }
         let left = if card.forced || gl.min(gr) >= 90.0 {
             card.pref
@@ -569,7 +569,7 @@ impl Layout<'_> {
         };
         let nth = if left { th + 90.0 } else { th - 90.0 };
         let sgn = |v: f64| {
-            let r = round_half_even(100.0 * v);
+            let r = (100.0 * v).round();
             (r > 0.0) as i32 - (r < 0.0) as i32
         };
         let sx = -sgn(nth.to_radians().cos() + 0.15 * th.to_radians().cos());
@@ -626,7 +626,7 @@ impl Layout<'_> {
         let st = &self.style;
         let n = segs.len() as i64;
         let mut lseg = match opts.get("label segment").filter(|s| !s.is_empty()) {
-            Some(s) => py_int(s)? - 1,
+            Some(s) => integer(s)? - 1,
             // the middle segment, rounded like TeX's \numexpr (n+1)/2
             None => ((n + 1) as f64 / 2.0 + 0.5) as i64 - 1,
         };
@@ -635,7 +635,7 @@ impl Layout<'_> {
         }
         let lseg = lseg.min(n - 1).max(0) as usize;
         let Some(seg) = segs.get(lseg).copied() else { return Ok(()) };
-        let pos = py_float(or(opts.get("label pos"), Some(st.get("label pos"))).unwrap_or("0.5"))?;
+        let pos = number(or(opts.get("label pos"), Some(st.get("label pos"))).unwrap_or("0.5"))?;
         let ((x, y), (tx, ty)) = if ortho {
             let (s, u) = if pos <= 0.5 { (segs.first(), pos * 2.0) } else { (segs.get(1), pos * 2.0 - 1.0) };
             s.map_or(((0.0, 0.0), (1.0, 0.0)), |s| (s.point(u), s.tangent(u)))

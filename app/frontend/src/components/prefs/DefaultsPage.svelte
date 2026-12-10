@@ -10,6 +10,8 @@
     title: string;
     setting: string;
     choices: [string, string][];
+    /** the program's default for new diagrams */
+    default: string;
     value: string;
   }
   interface Key {
@@ -48,7 +50,7 @@
 
   export async function apply(): Promise<void> {
     const defaults = Object.fromEntries([
-      ...data.toggles.map((t) => [t.key, t.choices[0]?.[0] ?? ""]),
+      ...data.toggles.map((t) => [t.key, t.default]),
       ...keys.map((k) => [k.key, k.default]),
     ]);
     const settingOf = Object.fromEntries([...data.toggles, ...keys].map((x) => [x.key, x.setting]));

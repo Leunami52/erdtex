@@ -6,8 +6,9 @@
 //!
 //! * `opt:<key>`: an option of the element (empty, `false` or the key's default removes it)
 //! * `setup:<key>`: an option of the diagram's `\setup`
-//! * `attr.<what>.<row>`: the attribute table (`name`, `key`, `unique`, `type`, `kind`,
-//!   `formula`, and the buttons `add`, `remove`, `up`, `down`, `indent`, `outdent`, `next`)
+//! * `attr.<what>.<row>`: the attribute table (`name`, `key`, `unique`, `required`, `type`, `kind`,
+//!   `formula`, `default`, `check`, `group`, and the buttons `add`, `remove`, `up`, `down`, `indent`,
+//!   `outdent`, `next`)
 //! * `fix.<n>`: the n-th problem's fix
 //! * the rest name what they do (`label`, `id`, `kind`, `card`, `routing`, ...)
 
@@ -30,7 +31,7 @@ use crate::model::{
 };
 use crate::relational::names::{TYPE_PRESETS, guess_type};
 use crate::rules::{self, Severity, can_connect, dependent_link, explain_dependency, other_end, weak_links};
-use crate::text::{fmt_g, parse_float, py_round, strip};
+use crate::text::{fmt_g, parse_float, round_to, strip};
 
 /// The eight directions of TikZ anchors.
 pub const COMPASS: &[&str] =
@@ -96,6 +97,9 @@ fn covered(group: &str) -> &'static [&'static str] {
             "weak",
             "dependency",
             "associative",
+            "required",
+            "default",
+            "check",
             "color",
             "colour",
             "key",
@@ -114,8 +118,10 @@ fn covered(group: &str) -> &'static [&'static str] {
             "rm name",
             "rm key",
             "rm category",
+            "er",
         ],
         "edge" => &[
+            "er",
             "card placement",
             "inline",
             "beside",
@@ -189,6 +195,12 @@ pub struct AttrRow {
     /// `normal`, `multi-valued` or `derived`
     pub kind: &'static str,
     pub formula: String,
+    /// NOT NULL
+    pub required: bool,
+    pub default: String,
+    pub check: String,
+    /// its unique group
+    pub group: String,
 }
 
 /// One row of an element's list of all its attributes (`lineage`): its own and the inherited ones.
@@ -892,8 +904,24 @@ fn node_form(ed: &mut Editor, _key: ElementKey, el: &Element, f: &mut Form) {
             ("multivalued", "Multi-valued (double)"),
             ("composite", "Composite (rounded box)"),
         ] {
-            f.check(&format!("opt:{key}"), text, n.opts.contains(key));
+            let on = if key == "unique" {
+                // `unique` alone; `unique=<group>` is the group's (below)
+                n.opts.contains("unique") && n.opts.get("unique").is_none_or(|v| v == "true")
+            } else {
+                n.opts.contains(key)
+            };
+            f.check(&format!("opt:{key}"), text, on);
         }
+        f.check("opt:required", "Required (NOT NULL, not drawn)", n.opts.is_on("required"));
+        let group = n.opts.get("unique").filter(|v| *v != "true").unwrap_or("");
+        f.line("chen-group", "Unique together", group, "group name (not drawn)");
+        f.line(
+            "opt:default",
+            "Default value",
+            n.opts.get("default").unwrap_or(""),
+            "SQL, e.g. 0 or 'new' (not drawn)",
+        );
+        f.line("opt:check", "Check", n.opts.get("check").unwrap_or(""), "SQL, e.g. Price >= 0 (not drawn)");
         let mut owners = vec![String::new()];
         owners.extend(
             doc.nodes()
@@ -1291,6 +1319,10 @@ fn tree_form(ed: &mut Editor, el: &Element, f: &mut Form, tail: &mut Form) {
                     "normal"
                 },
                 formula: it.formula.clone().unwrap_or_default(),
+                required: it.required || it.key,
+                default: it.default.clone().unwrap_or_default(),
+                check: it.check.clone().unwrap_or_default(),
+                group: it.group.clone().unwrap_or_default(),
             }
         })
         .collect();
@@ -1426,6 +1458,20 @@ pub fn set(ed: &mut Editor, id: &str, value: &str, confirmed: bool) -> Outcome {
         return Outcome::Done;
     }
     match id {
+        "chen-group" => {
+            let v = strip(value).to_string();
+            change(ed, key, "Unique group", |body| {
+                if let Body::Node(n) = body {
+                    if v.is_empty() {
+                        if n.opts.get("unique").is_some_and(|g| g != "true") {
+                            n.opts.remove("unique");
+                        }
+                    } else {
+                        n.opts.set("unique", Some(&v));
+                    }
+                }
+            });
+        }
         "convert-weak" | "convert-associative" => {
             let ident = el.id().unwrap_or("").to_string();
             let refusal = if id == "convert-weak" {
@@ -1473,7 +1519,7 @@ pub fn set(ed: &mut Editor, id: &str, value: &str, confirmed: bool) -> Outcome {
         "label" => set_label(ed, key, value),
         "pos.x" | "pos.y" => {
             let Some(v) = parse_float(value) else { return Outcome::Invalid("Not a number".into()) };
-            let v = py_round(v, 3);
+            let v = round_to(v, 3);
             change(ed, key, "Move", |body| {
                 let pos = match body {
                     Body::Node(n) => &mut n.pos,
@@ -1992,6 +2038,39 @@ fn set_attribute(ed: &mut Editor, key: ElementKey, rest: &str, value: &str) -> O
                 }
             }
             save(ed, "Attribute kind", flat);
+            Outcome::Row { row: k, edit: false }
+        }
+        ("required", Some(k)) => {
+            let on = value == "true";
+            if let Some((it, _)) = flat.get_mut(k) {
+                if it.required == on || it.key {
+                    return Outcome::Done; // a key is NOT NULL anyway
+                }
+                it.required = on;
+            }
+            save(ed, "Edit attributes", flat);
+            Outcome::Row { row: k, edit: false }
+        }
+        ("default" | "check" | "group", Some(k)) => {
+            let v = strip(value);
+            let new = (!v.is_empty()).then(|| v.to_string());
+            if let Some((it, _)) = flat.get_mut(k) {
+                let slot = match what {
+                    "default" => &mut it.default,
+                    "check" => &mut it.check,
+                    _ => &mut it.group,
+                };
+                if *slot == new {
+                    return Outcome::Done;
+                }
+                *slot = new;
+            }
+            let label = match what {
+                "default" => "Attribute default",
+                "check" => "Attribute check",
+                _ => "Unique group",
+            };
+            save(ed, label, flat);
             Outcome::Row { row: k, edit: false }
         }
         ("formula", Some(k)) => {

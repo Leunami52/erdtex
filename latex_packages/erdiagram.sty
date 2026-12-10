@@ -49,7 +49,7 @@
 % See erdiagram-manual.pdf for the full documentation.
 
 \NeedsTeXFormat{LaTeX2e}[2020/10/01]
-\ProvidesPackage{erdiagram}[2026/12/05 v3.1.0 ER diagrams]
+\ProvidesPackage{erdiagram}[2026/12/10 v3.2.0 ER diagrams]
 
 \RequirePackage{tikz}
 \usetikzlibrary{calc,positioning,shapes.geometric,arrows.meta,backgrounds,patterns}
@@ -338,8 +338,12 @@
   of/.store in     = \er@aof,
   type/.store in   = \er@atype,
   formula/.code    = {},  % for the relational schema only
-  unique/.code     = {},  % a further candidate key, not drawn
+  unique/.code     = {},  % a further candidate key (or one with the others of a group), not drawn
   unique/.default  = true,
+  required/.code   = {},  % NOT NULL in SQL, not drawn
+  required/.default= true,
+  default/.code    = {},  % the column's default in SQL, not drawn
+  check/.code      = {},  % a check constraint in SQL, not drawn
   % relational model (read by the desktop editor, no effect on the drawing)
   rm/.code          = {},
   rm name/.code     = {},
@@ -1351,8 +1355,9 @@
       { \tl_if_blank:nF {##1} { \er@attritem {##1} {#2} } }
   }
 % The items of a list: split at the commas outside braces (as a clist), then joined again
-% with "," while a parenthesis is open, so that numeric(8,2) or phone (home, work) stay one
-% item.  (desktop app: texscan::split_items)
+% with "," while a parenthesis or a square bracket is open, so that numeric(8,2), phone (home,
+% work) or Price [default=0, unique=g] stay one item.  (desktop app: texscan::split_items)
+\bool_new:N \l__er_marks_bool
 \seq_new:N \l__er_pieces_seq
 \seq_new:N \l__er_merged_seq
 \tl_new:N \l__er_acc_tl
@@ -1371,8 +1376,8 @@
         \bool_if:NTF \l__er_accon_bool
           { \tl_put_right:Nn \l__er_acc_tl { , ##1 } }
           { \tl_set:Nn \l__er_acc_tl {##1} \bool_set_true:N \l__er_accon_bool }
-        \regex_count:nnN { \( } {##1} \l__er_open_int
-        \regex_count:nnN { \) } {##1} \l__er_close_int
+        \regex_count:nnN { [\(\[] } {##1} \l__er_open_int
+        \regex_count:nnN { [\)\]] } {##1} \l__er_close_int
         \int_add:Nn \l__er_depth_int { \l__er_open_int - \l__er_close_int }
         \int_compare:nNnF { \l__er_depth_int } > { 0 }
           {
@@ -1389,17 +1394,26 @@
 \cs_new_protected:Npn \er@attritem #1 #2
   {
     \advance \er@nattrs by 1
-    \tl_if_head_eq_charcode:nNTF {#1} *
+    \tl_set:Nn \l__er_item_tl {#1}
+    % name [default=..., check=..., unique=...]: for the relational schema only, not drawn
+    \regex_replace_once:nnN { \s+ \[ [^\[]* \] \Z } { } \l__er_item_tl
+    % the marks, in any order: *key; +name, a further candidate key (+49 is a name); !name, NOT NULL;
+    % only the key is drawn
+    \tl_set:Nn \l__er_iskey_tl { 0 }
+    \bool_set_true:N \l__er_marks_bool
+    \bool_while_do:Nn \l__er_marks_bool
       {
-        \tl_set:Nx \l__er_item_tl { \tl_tail:n {#1} }
-        \tl_set:Nn \l__er_iskey_tl { 1 }
-      }
-      {
-        \tl_set:Nn \l__er_iskey_tl { 0 }
-        % +name: a further candidate key, not drawn (+49 is a name)
-        \exp_args:Nnx \regex_match:nnTF { \A \+ [^0-9\s] } { \tl_to_str:n {#1} }
-          { \tl_set:Nx \l__er_item_tl { \tl_tail:n {#1} } }
-          { \tl_set:Nn \l__er_item_tl {#1} }
+        \exp_args:NV \tl_if_head_eq_charcode:nNTF \l__er_item_tl *
+          {
+            \tl_set:Nn \l__er_iskey_tl { 1 }
+            \tl_set:Nx \l__er_item_tl { \tl_tail:V \l__er_item_tl }
+          }
+          {
+            \exp_args:Nnx \regex_match:nnTF { \A (?: \+ [^0-9\s] | ! \S ) }
+              { \exp_args:NV \tl_to_str:n \l__er_item_tl }
+              { \tl_set:Nx \l__er_item_tl { \tl_tail:V \l__er_item_tl } }
+              { \bool_set_false:N \l__er_marks_bool }
+          }
       }
     \er@splittype
     \tl_set:Nn \l__er_derived_tl { 0 }

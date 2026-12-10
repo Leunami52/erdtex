@@ -15,18 +15,29 @@
     current: string;
     /** the rule in the rule books that describes it */
     rule: string;
+    /** the answer comes from the GSM diagram */
+    stored: boolean;
+  }
+  interface Outdated {
+    element: number;
+    what: string;
+    value: string;
+    reason: string;
   }
   interface Result {
     text: string;
     choices: Choice[];
     report: string[];
+    outdated: Outdated[];
   }
 
   let { app, close }: { app: App; close: () => void } = $props();
   const app0 = untrack(() => app);
   const tab = app0.current;
-  let names = $state(app0.settings["gsm2er/attr_names"] ?? "auto");
-  let keys = $state((app0.settings["gsm2er/add_keys"] ?? "true") === "true");
+  // the settings the GSM diagram stores, else the ones kept in Preferences
+  const stored = JSON.parse(tab.diagram.conversion_settings()) as { names: string | null; keys: boolean | null };
+  let names = $state(stored.names ?? app0.settings["gsm2er/attr_names"] ?? "auto");
+  let keys = $state(stored.keys ?? (app0.settings["gsm2er/add_keys"] ?? "true") === "true");
   const picked = $state<Record<string, string>>({});
   let box: HTMLDivElement | undefined = $state();
   let pane: HTMLDivElement | undefined = $state();
@@ -35,6 +46,7 @@
   $effect(() => box?.focus());
 
   const result: Result | { error: string } = $derived.by(() => {
+    void tab.version; // a removed answer
     const settingNames = Object.keys(app.settings);
     try {
       return JSON.parse(
@@ -86,9 +98,13 @@
 
   function open() {
     if ("error" in result) return;
+    // the answers go into the GSM diagram, so that the next conversion starts with them
+    app.editTab(tab, (d) => d.store_conversion(names, keys, Object.keys(picked), Object.values(picked)));
     app.openConverted(result.text, tab);
     close();
   }
+
+  const removeAnswer = (o: Outdated) => app.editTab(tab, (d) => d.remove_conversion_answer(o.element));
 
   function onKey(e: KeyboardEvent) {
     e.stopPropagation();
@@ -146,7 +162,7 @@
                 <legend
                   >{c.title}{#if c.rule}
                     <button class="rule" title="Open rule {c.rule} in the rule books" onclick={() => app.openRule(c.rule)} data-rule={c.rule}>{c.rule}</button
-                    >{/if}</legend
+                    >{/if}{#if c.stored && !(c.key in picked)}<span class="stored" title="The answer of the last conversion, stored in the GSM diagram"> · stored in the diagram</span>{/if}</legend
                 >
                 <p>{c.question}</p>
                 {#each c.options as [value, title, text]}
@@ -160,6 +176,17 @@
             {/each}
           {/if}
         </div>
+        {#if !("error" in result) && result.outdated.length}
+          <h4>Stored answers that no longer apply</h4>
+          <ul class="outdated" data-testid="convert-outdated">
+            {#each result.outdated as o}
+              <li>
+                <span>{o.what}: <tt>er={o.value}</tt> — {o.reason}</span>
+                <button onclick={() => removeAnswer(o)} data-remove={o.element}>Remove</button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
         <h4>Assumptions and notes <span class="normal">— please check these in the ER diagram</span></h4>
         <ul class="report" data-testid="convert-report">
           {#each "error" in result ? [] : result.report.length ? result.report : ["(nothing to note)"] as line}<li>{line}</li>{/each}
@@ -184,7 +211,10 @@
         {/if}
       </div>
     </div>
-    <p class="note">The GSM diagram is not changed. The ER diagram opens in a new tab and is saved only when you save it there.</p>
+    <p class="note">
+      The answers are stored in the GSM diagram (<tt>er=…</tt>, not drawn), so that the next conversion starts with them. The ER diagram opens in a new tab and is saved only
+      when you save it there.
+    </p>
     <div class="buttons">
       <button onclick={open} disabled={"error" in result} data-testid="convert-ok">Open as New ER Diagram</button>
       <button onclick={close}>Cancel</button>
@@ -193,6 +223,16 @@
 </div>
 
 <style>
+  .stored {
+    font-style: italic;
+    opacity: 0.75;
+  }
+  .outdated li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
   .backdrop {
     position: fixed;
     inset: 0;

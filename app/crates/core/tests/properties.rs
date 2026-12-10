@@ -304,3 +304,132 @@ proptest! {
         prop_assert_eq!(ed.session().text(), original);
     }
 }
+
+/// The repository's real diagrams (test diagrams and samples): (text, kind).
+fn real_files() -> Vec<(String, Kind)> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut out = Vec::new();
+    for dir in ["test_diagrams", "samples"] {
+        let mut paths: Vec<_> =
+            std::fs::read_dir(root.join(dir)).unwrap().map(|e| e.unwrap().path()).collect();
+        paths.sort();
+        for p in paths {
+            let kind = match p.extension().and_then(|e| e.to_str()) {
+                Some("erd") => Kind::Er,
+                Some("gsmd") => Kind::Gsm,
+                _ => continue,
+            };
+            out.push((std::fs::read_to_string(&p).unwrap(), kind));
+        }
+    }
+    out
+}
+
+const NOISE: &[&str] = &[
+    "\\", "{", "}", "[", "]", "(", ")", "%", ",", "=", "*", "+", "!", "/", "@", ":", ";", "$", "^", "_", "~",
+    " ", "\n", "\n\n", "\t", "a", "x", "0", "1", "9", ".", "-", "\\\\", "{}", "ä", "€", "\\{", "\\}",
+];
+
+/// A random but well-formed ER diagram: entity types with keys, relationship types of two or three of
+/// them (some associative, with a relationship type taking part), weak entity types, a generalisation.
+fn er_diagram() -> impl Strategy<Value = String> {
+    let cards = prop::sample::select(vec!["1", "c", "n", "cn", "", "(0,*)", "(1,1)", "(0,1)", "(1,*)"]);
+    (
+        2usize..6,
+        prop::collection::vec((0usize..6, 0usize..6, 0usize..6, any::<bool>(), cards.clone(), cards.clone(), cards), 1..5),
+        any::<bool>(),
+        any::<bool>(),
+        0u8..3,
+    )
+        .prop_map(|(n, rels, weak, isa, assoc)| {
+            let mut t = String::new();
+            for k in 0..n {
+                t += &format!("\\entity{{e{k}}}({},0){{E {k}}}\n\\attributes{{e{k}}}{{*Id {k}, Name {k}}}\n", 5 * k);
+            }
+            for (r, (a, b, c, three, ca, cb, cc)) in rels.iter().enumerate() {
+                let (a, b, c) = (a % n, b % n, c % n);
+                let opt = if (r as u8) < assoc { "[associative]" } else { "" };
+                t += &format!("\\relationship{opt}{{r{r}}}({},-4){{r {r}}}\n", 5 * r);
+                t += &format!("\\link{{e{a}}}{{r{r}}}{{{ca}}}\n\\link{{r{r}}}{{e{b}}}{{{cb}}}\n");
+                if *three {
+                    t += &format!("\\link{{r{r}}}{{e{c}}}{{{cc}}}\n");
+                }
+                if !opt.is_empty() {
+                    t += &format!("\\relationship{{u{r}}}({},-8){{u {r}}}\n\\link{{r{r}}}{{u{r}}}{{n}}\n\\link{{u{r}}}{{e{c}}}{{1}}\n", 5 * r);
+                }
+            }
+            if weak {
+                t += "\\entity[weak]{w}(0,-12){W}\n\\attributes{w}{*No}\n\\relationship[dependency=Id]{d}(5,-12){has}\n\\link{e0}{d}{1}\\link[double]{d}{w}{n}\n";
+            }
+            if isa {
+                t += "\\isa{g}(10,-12){e0}{cd}\n\\entity{s1}(10,-16){S1}\n\\entity{s2}(15,-16){S2}\n\\link{s1}{g}\\link{s2}{g}\n";
+            }
+            t
+        })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(400))]
+
+    #[test]
+    fn damaged_real_files_never_panic(
+        pick in 0usize..64,
+        edits in prop::collection::vec((0.0f64..1.0, 0u8..3, 0usize..64), 1..5),
+    ) {
+        use diagram_core::relational::{self as rel, Quote, Settings};
+        let files = real_files();
+        let (mut text, kind) = files[pick % files.len()].clone();
+        for (at, op, noise) in edits {
+            let chars: Vec<char> = text.chars().collect();
+            let i = ((chars.len() as f64) * at) as usize;
+            let piece = NOISE[noise % NOISE.len()];
+            let (head, tail): (String, String) = (chars[..i].iter().collect(), chars[i..].iter().collect());
+            text = match op {
+                0 => format!("{head}{piece}{tail}"),
+                1 => format!("{head}{}", tail.chars().skip(1).collect::<String>()),
+                _ => format!("{head}{piece}{}", tail.chars().skip(1).collect::<String>()),
+            };
+        }
+        if let Ok(doc) = Document::parse(&text, kind) {
+            prop_assert_eq!(doc.to_text(), text.clone());
+            if let Ok(lay) = Layout::new(&doc, &DummyEngine, LabelLanguage::English).run() {
+                let _ = render(&lay, TextMode::Outlines, Metrics::DesignSizes, 4.0);
+            }
+            let _ = diagram_core::rules::check(&doc);
+            let s = rel::transform(&doc, &Settings::default(), &Default::default());
+            for d in rel::DIALECTS {
+                let _ = rel::to_sql(&s, d, Quote::All, true, "", 255);
+            }
+            let _ = diagram_core::gsm2er::convert(&doc, &Default::default(), None);
+        }
+    }
+
+    #[test]
+    fn random_er_diagrams_give_foreign_keys_to_primary_keys(text in er_diagram()) {
+        use diagram_core::relational::{self as rel, Quote, Settings};
+        let doc = Document::parse(&text, Kind::Er).unwrap();
+        prop_assert_eq!(doc.to_text(), text.clone());
+        let _ = diagram_core::rules::check(&doc);
+        for rules in [None, Some("db1".to_string())] {
+            let s = rel::transform(&doc, &Settings { rules, ..Settings::default() }, &Default::default());
+            for id in &s.relations {
+                let r = s.table(*id).unwrap();
+                prop_assert!(!r.columns.is_empty(), "{} has no columns\n{}", r.name, text);
+                for fk in &r.fks {
+                    prop_assert!(s.relations.contains(&fk.table), "{} refers to a relation not in the schema\n{}", r.name, text);
+                    let target = s.table(fk.table).unwrap();
+                    for c in &fk.ref_columns {
+                        prop_assert!(
+                            target.columns.iter().any(|t| &t.name == c && t.pk),
+                            "{}.{:?} -> {}.{} is not a primary key column\n{}", r.name, fk.columns, target.name, c, text
+                        );
+                    }
+                    prop_assert_eq!(fk.columns.len(), fk.ref_columns.len());
+                }
+            }
+            for d in rel::DIALECTS {
+                let _ = rel::to_sql(&s, d, Quote::All, true, "", 255);
+            }
+        }
+    }
+}

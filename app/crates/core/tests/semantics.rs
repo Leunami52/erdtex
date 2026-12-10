@@ -631,12 +631,22 @@ fn new_diagrams_start_with_the_kept_defaults() {
     .collect();
     let mut doc = Document::new(Kind::Er);
     apply_defaults(&mut doc, &|name: &str| kept.get(name).cloned());
-    // what differs from the packages, nothing invalid, nothing that is the default anyway
-    // (a new document ends with an empty line, as in the Python app)
-    assert_eq!(doc.to_text(), "\\setup{isa shape=diamond, entity fill=red!20}\n\n");
+    // what differs from the packages, nothing invalid, nothing that is the default anyway; sans-serif is
+    // the program's default for new diagrams (a new document ends with an empty line)
+    assert_eq!(doc.to_text(), "\\setup{sans serif, isa shape=diamond, entity fill=red!20}\n\n");
     let mut doc = Document::parse("\\setup{entity fill=blue}\n\\entity{a}(0,0){A}\n", Kind::Er).unwrap();
     apply_defaults(&mut doc, &|_: &str| None);
-    assert_eq!(doc.to_text(), "\\entity{a}(0,0){A}\n");
+    assert_eq!(doc.to_text(), "\\setup{sans serif}\n\\entity{a}(0,0){A}\n");
+    // serif chosen in Preferences: nothing to write, the packages are serif
+    for kind in [Kind::Er, Kind::Gsm] {
+        let serif: HashMap<String, String> = [(setting_name(kind, "sans serif"), "false".to_string())].into();
+        let mut doc = Document::new(kind);
+        apply_defaults(&mut doc, &|name: &str| serif.get(name).cloned());
+        assert_eq!(doc.to_text().trim(), "", "{kind:?}");
+        let mut doc = Document::new(kind);
+        apply_defaults(&mut doc, &|_: &str| None);
+        assert!(doc.to_text().starts_with("\\setup{sans serif}"), "{kind:?}: {}", doc.to_text());
+    }
 }
 
 #[test]

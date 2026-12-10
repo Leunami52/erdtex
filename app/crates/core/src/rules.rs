@@ -60,6 +60,8 @@ pub enum FixAction {
     MakeNormal,
     /// this relationship type becomes an associative entity type
     MakeAssociative(String),
+    /// this option of the element goes (a stored choice that no longer applies)
+    RemoveOption(String),
 }
 
 /// A button that solves a problem.
@@ -91,6 +93,7 @@ impl Fix {
             FixAction::ConvertLabels(changes) => apply_changes(doc, changes),
             FixAction::MakeNormal => make_normal(doc, element),
             FixAction::MakeAssociative(id) => set_associative(doc, id, true),
+            FixAction::RemoveOption(k) => remove_option(doc, element, k),
         }
     }
 }
@@ -246,6 +249,18 @@ fn connect(doc: &Document, command: &str, src: &str, dst: &str) -> (bool, &'stat
         }
     }
     (true, "", String::new())
+}
+
+/// Removes option `k` of the element.
+pub fn remove_option(doc: &mut Document, element: ElementKey, k: &str) {
+    if let Some(el) = doc.get_mut(element) {
+        match &mut el.body {
+            Body::Node(n) => n.opts.remove(k),
+            Body::Edge(e) => e.opts.remove(k),
+            _ => return,
+        }
+        el.touch();
+    }
 }
 
 /// Makes relationship type `id` an associative entity type (`on`), or a relationship type again.
@@ -656,6 +671,8 @@ fn check_er(doc: &Document, out: &mut Problems) {
     check_recursive_weak(doc, out);
     check_attribute_owners(doc, out);
     check_candidate_keys(doc, out);
+    check_sql_marks(doc, out);
+    check_outdated_choices(doc, out);
     let count = |id: &str| links.get(id).copied().unwrap_or(0);
     for (key, n) in keyed_nodes(doc) {
         if let Some(g) = &n.generalisation {
@@ -1206,6 +1223,111 @@ fn check_recursive_weak(doc: &Document, out: &mut Problems) {
 }
 
 /// Attributes can only hang on attributes where those are composite.
+/// NOT NULL, a default, a check or a unique group where they can't apply: on a derived attribute (no
+/// column, ER-43); NOT NULL, a default or a unique group on a multi-valued one (its values are rows
+/// of their own relation, ER-44; a check applies to each value).
+fn check_sql_marks(doc: &Document, out: &mut Problems) {
+    struct Marks {
+        name: String,
+        derived: bool,
+        multivalued: bool,
+        required: bool,
+        default: bool,
+        check: bool,
+        group: bool,
+    }
+    let mut found: Vec<(ElementKey, Marks)> = Vec::new();
+    for el in &doc.elements {
+        match &el.body {
+            Body::Attributes(t) => {
+                for (it, _) in flatten_items(&t.items) {
+                    found.push((
+                        el.key,
+                        Marks {
+                            name: plain_text(&it.text),
+                            derived: it.derived,
+                            multivalued: it.multivalued,
+                            required: it.required,
+                            default: it.default.is_some(),
+                            check: it.check.is_some(),
+                            group: it.group.is_some(),
+                        },
+                    ));
+                }
+            }
+            Body::Node(n) if n.command == "attribute" => {
+                let group = n.opts.get("unique").is_some_and(|v| !v.is_empty() && v != "true");
+                found.push((
+                    el.key,
+                    Marks {
+                        name: plain_text(n.label.as_deref().unwrap_or(&n.id)),
+                        derived: n.opts.contains("derived"),
+                        multivalued: n.opts.contains("multivalued"),
+                        required: n.opts.is_on("required"),
+                        default: n.opts.contains("default"),
+                        check: n.opts.contains("check"),
+                        group,
+                    },
+                ));
+            }
+            _ => {}
+        }
+    }
+    for (key, m) in found {
+        let list = |items: &[(bool, &str)]| {
+            items.iter().filter(|(on, _)| *on).map(|(_, w)| *w).collect::<Vec<_>>().join(", ")
+        };
+        if m.derived {
+            let what = list(&[
+                (m.required, "NOT NULL"),
+                (m.default, "a default"),
+                (m.check, "a check"),
+                (m.group, "a unique group"),
+            ]);
+            if !what.is_empty() {
+                out.rule(
+                    "ER-43",
+                    key,
+                    Severity::Warning,
+                    format!("'{}' is derived and gets no column, so its {what} is ignored", m.name),
+                    None,
+                );
+            }
+        } else if m.multivalued {
+            let what =
+                list(&[(m.required, "NOT NULL"), (m.default, "a default"), (m.group, "a unique group")]);
+            if !what.is_empty() {
+                out.rule(
+                    "ER-44",
+                    key,
+                    Severity::Warning,
+                    format!(
+                        "'{}' is multi-valued: its values are rows of their own relation, so its {what} is ignored",
+                        m.name
+                    ),
+                    None,
+                );
+            }
+        }
+    }
+}
+
+/// Choices for the relational schema stored on elements (`rm=…`) that no decision uses any more (REL-26).
+fn check_outdated_choices(doc: &Document, out: &mut Problems) {
+    use crate::relational::{Overrides, Settings, transform};
+    let schema = transform(doc, &Settings::default(), &Overrides::new());
+    for o in schema.outdated {
+        let Some(key) = doc.by_id(&o.element_id).map(|e| e.key) else { continue };
+        out.rule(
+            "REL-26",
+            key,
+            Severity::Hint,
+            format!("the stored choice {}={} no longer applies: {}", o.key, o.value, o.reason),
+            Fix::new(format!("Remove {}={}", o.key, o.value), FixAction::RemoveOption(o.key.clone())),
+        );
+    }
+}
+
 fn check_attribute_owners(doc: &Document, out: &mut Problems) {
     // as Python's {n.id: n}: the order of first appearance, the last node of an id
     let mut order: Vec<&str> = Vec::new();
@@ -1420,7 +1542,24 @@ fn check_cardinalities(doc: &Document, out: &mut Problems) {
     }
 }
 
+/// Answers of the GSM -> ER conversion stored on elements (`er=…`) that no question uses any more (G2E-14).
+fn check_outdated_answers(doc: &Document, out: &mut Problems) {
+    let Ok(c) = crate::gsm2er::convert(doc, &crate::gsm2er::ConversionSettings::default(), None) else {
+        return;
+    };
+    for o in c.outdated {
+        out.rule(
+            "G2E-14",
+            o.element,
+            Severity::Hint,
+            format!("the stored answer er={} no longer applies: {}", o.value, o.reason),
+            Fix::new(format!("Remove er={}", o.value), FixAction::RemoveOption("er".into())),
+        );
+    }
+}
+
 fn check_gsm(doc: &Document, out: &mut Problems) {
+    check_outdated_answers(doc, out);
     let mut kind: HashMap<&str, &str> = HashMap::new();
     for n in doc.nodes() {
         kind.insert(&n.id, &n.command);

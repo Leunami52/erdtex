@@ -144,11 +144,12 @@ pub fn defaults_page(kind_name: &str, names: Vec<String>, values: Vec<String>) -
         let choices =
             t.choices.iter().map(|(v, x)| format!("[{},{}]", json::s(v), json::s(x))).collect::<Vec<_>>();
         format!(
-            r#"{{"key":{},"title":{},"setting":{},"choices":[{}],"value":{}}}"#,
+            r#"{{"key":{},"title":{},"setting":{},"choices":[{}],"default":{},"value":{}}}"#,
             json::s(t.key),
             json::s(t.title),
             json::s(&newdefaults::setting_name(k, t.key)),
             choices.join(","),
+            json::s(t.start),
             json::s(&newdefaults::stored_value(&get, k, t.key))
         )
     });
@@ -539,6 +540,11 @@ impl Diagram {
         rmwindow::choose(&mut self.ed, element, index, &o)
     }
 
+    /// Removes a stored choice that no longer applies.
+    pub fn rm_remove_outdated(&mut self, element: &str, key: &str) -> bool {
+        rmwindow::remove_outdated(&mut self.ed, element, key)
+    }
+
     pub fn rm_set_type(&mut self, row: usize, value: &str) -> bool {
         rmwindow::set_type(&mut self.ed, row, value)
     }
@@ -576,7 +582,79 @@ impl Diagram {
         let kept: std::collections::HashMap<String, String> = names.into_iter().zip(values).collect();
         let notes = newdefaults::apply_defaults_to_generated(&mut c.doc, &|n: &str| kept.get(n).cloned());
         c.report.extend(notes);
-        Ok(json::conversion(&c))
+        let doc = self.ed.doc();
+        let outdated: Vec<(u64, String, String, String)> = c
+            .outdated
+            .iter()
+            .map(|o| {
+                let what = match doc.get(o.element).map(|e| &e.body) {
+                    Some(diagram_core::model::Body::Node(n)) => diagram_core::lineage::label_of(doc, &n.id),
+                    Some(diagram_core::model::Body::Edge(e)) => {
+                        let l =
+                            e.label.as_deref().map(diagram_core::latex_text::plain_text).unwrap_or_default();
+                        format!(
+                            "the line {} → {}{}",
+                            e.src_id(),
+                            e.dst_id(),
+                            if l.is_empty() { String::new() } else { format!(" ({l})") }
+                        )
+                    }
+                    _ => String::new(),
+                };
+                (o.element.0, what, o.value.clone(), o.reason.clone())
+            })
+            .collect();
+        Ok(json::conversion(&c, &outdated))
+    }
+
+    /// Stores the conversion's answers and settings in this GSM diagram (one undoable step).
+    pub fn store_conversion(
+        &mut self,
+        attr_names: &str,
+        add_keys: bool,
+        choice_keys: Vec<String>,
+        choice_values: Vec<String>,
+    ) {
+        let settings = ConversionSettings {
+            attr_names: match attr_names {
+                "type" => AttrNames::Type,
+                "edge" => AttrNames::Edge,
+                _ => AttrNames::Auto,
+            },
+            add_keys,
+            choices: choice_keys.into_iter().zip(choice_values).collect(),
+        };
+        let Ok(c) = diagram_core::gsm2er::convert(self.ed.doc(), &settings, None) else { return };
+        let mut copy = self.ed.doc().clone();
+        diagram_core::gsm2er::store_answers(&mut copy, &c, &settings);
+        if copy.to_text() != self.ed.doc().to_text() {
+            self.ed.apply("Remember the conversion's answers", |ed| {
+                diagram_core::gsm2er::store_answers(ed.session_mut().doc_mut(), &c, &settings)
+            });
+        }
+    }
+
+    /// Removes an answer stored in this GSM diagram (by its element's key).
+    pub fn remove_conversion_answer(&mut self, element: u32) {
+        let key = diagram_core::model::ElementKey(u64::from(element));
+        self.ed.apply("Remove a stored answer", |ed| {
+            diagram_core::gsm2er::remove_answer(ed.session_mut().doc_mut(), key)
+        });
+    }
+
+    /// The conversion settings this GSM diagram stores: `{"names": …, "keys": …}`, null where none.
+    pub fn conversion_settings(&self) -> String {
+        let (names, keys) = diagram_core::gsm2er::stored_settings(self.ed.doc());
+        let names = names.map(|n| match n {
+            AttrNames::Auto => "\"auto\"",
+            AttrNames::Type => "\"type\"",
+            AttrNames::Edge => "\"edge\"",
+        });
+        format!(
+            r#"{{"names":{},"keys":{}}}"#,
+            names.unwrap_or("null"),
+            keys.map_or("null".to_string(), |k| k.to_string())
+        )
     }
 
     /// Preferences' "Use for the open diagram": these style values into the `\setup`, as one step.

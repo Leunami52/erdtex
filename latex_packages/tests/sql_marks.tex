@@ -1,0 +1,20 @@
+\documentclass{article}
+\usepackage{erdiagram}
+\begin{document}
+% NOT NULL (!), default, check and unique groups: for the relational schema only, never drawn
+\begin{erdiagram}[show types]
+  \entity{p}(0,0){Product}
+  \attributes{p}{*Product no : integer, !Name : varchar(60), !Price : numeric(8,2) [default=0, check={Price >= 0}],
+    +!Code [unique=sku], Status : varchar(10) [default='new', check={Status IN ('new', 'old')}],
+    Address{!Street [unique=addr], Town [unique=addr]}, x[1]}
+  \entity{q}(7,0){Plain}
+  \attributes{q}{*Product no : integer, Name : varchar(60), Price : numeric(8,2), Code, Status : varchar(10), Address{Street, Town}, x[1]}
+\end{erdiagram}
+
+\begin{erdiagram}[attribute style=chen]
+  \entity{c}(0,0){Customer}
+  \attribute[key, of=c]{id}(-2,1.5){Id}
+  \attribute[required, default=0, check={Credit >= 0}, of=c]{cr}(2,1.5){Credit}
+  \attribute[unique=contact, of=c]{em}(2,-1.5){Email}
+\end{erdiagram}
+\end{document}

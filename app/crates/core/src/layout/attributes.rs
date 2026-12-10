@@ -8,7 +8,7 @@ use crate::colors::parse_color;
 use crate::geometry::{CM, PathOp, Pt};
 use crate::latex_text::typeset;
 use crate::model::{AttrItem, AttributeTree, Coord, Node, Options, flatten_items};
-use crate::text::{is_space, py_float, py_mod};
+use crate::text::{is_space, number};
 
 /// Python's truthiness of an option value: present and not empty.
 fn nonempty(v: Option<&str>) -> Option<&str> {
@@ -80,7 +80,7 @@ impl Layout<'_> {
         for (k, (it, parent)) in rows.iter().enumerate() {
             if let Some((px, py)) = it.pos {
                 if parent.is_none() {
-                    used.push(py_mod(py.atan2(px).to_degrees(), 360.0));
+                    used.push((py.atan2(px).to_degrees()).rem_euclid(360.0));
                     let (hw, hh) = size(k);
                     boxes.push((owner.cx + px * CM, owner.cy + py * CM, hw, hh));
                 }
@@ -96,9 +96,9 @@ impl Layout<'_> {
             let (mut best, mut best_score) = (0i64, -1.0f64);
             for step in 0..24 {
                 let cand = step_angle(step) as f64;
-                let score = used
-                    .iter()
-                    .fold(180.0f64, |s, a| s.min(py_mod(cand - a, 360.0).min(py_mod(a - cand, 360.0))));
+                let score = used.iter().fold(180.0f64, |s, a| {
+                    s.min((cand - a).rem_euclid(360.0).min((a - cand).rem_euclid(360.0)))
+                });
                 if score > best_score + 0.01 {
                     best = step;
                     best_score = score;
@@ -136,7 +136,7 @@ impl Layout<'_> {
             if let Some((px, py)) = it.pos {
                 cx = ox + px * CM;
                 cy = oy + py * CM;
-                ang = py_mod(py.atan2(px).to_degrees(), 360.0);
+                ang = (py.atan2(px).to_degrees()).rem_euclid(360.0);
                 if parent.is_some() {
                     boxes.push((cx, cy, hw, hh));
                 }
@@ -251,7 +251,7 @@ impl Layout<'_> {
         if direction.is_none() {
             direction = Some(
                 if numeric {
-                    let a = py_float(&anchor)?;
+                    let a = number(&anchor)?;
                     let (s, c) = (a.to_radians().sin(), a.to_radians().cos());
                     if s.abs() > c.abs() {
                         if s > 0.0 { "up" } else { "down" }
@@ -275,7 +275,7 @@ impl Layout<'_> {
         if side.is_none() {
             side = Some(
                 if numeric {
-                    if py_float(&anchor)?.to_radians().cos() < -0.01 { "left" } else { "right" }
+                    if number(&anchor)?.to_radians().cos() < -0.01 { "left" } else { "right" }
                 } else if has("west") {
                     "left"
                 } else {

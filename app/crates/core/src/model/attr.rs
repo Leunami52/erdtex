@@ -1,6 +1,8 @@
-//! The attributes of an attribute list: `*key`, `+candidate key`, `/derived = {formula}`,
-//! `\{multi-valued\}`, `composite{part, part}`, `name : type`, `name@x/y`.
+//! The attributes of an attribute list: `*key`, `+candidate key`, `!required` (NOT NULL),
+//! `/derived = {formula}`, `\{multi-valued\}`, `composite{part, part}`, `name : type`, `name@x/y`,
+//! and a trailing group for SQL: `name : type [default=…, check=…, unique=<group>]`.
 
+use crate::model::Options;
 use crate::texscan::{split_tex, strip_braces};
 use crate::text::{fmt_g, is_space, parse_float, strip};
 
@@ -20,6 +22,14 @@ pub struct AttrItem {
     pub pos: Option<(f64, f64)>,
     /// a further candidate key
     pub unique: bool,
+    /// NOT NULL (`!name`)
+    pub required: bool,
+    /// the column's default value, SQL as written (`[default=0]`)
+    pub default: Option<String>,
+    /// a check constraint, SQL (`[check={Price >= 0}]`)
+    pub check: Option<String>,
+    /// a candidate key together with the other attributes of the same group (`[unique=address]`)
+    pub group: Option<String>,
 }
 
 /// An item that can't be read (only a position that isn't a number).
@@ -53,6 +63,44 @@ fn needs_braces(text: &str, sep: char) -> bool {
 fn unique_mark(p: &str) -> bool {
     let mut c = p.chars();
     c.next() == Some('+') && c.next().is_some_and(|d| !d.is_numeric() && !is_space(d))
+}
+
+/// `![^\s]` at the start: `!email` (NOT NULL).
+fn required_mark(p: &str) -> bool {
+    let mut c = p.chars();
+    c.next() == Some('!') && c.next().is_some_and(|d| !is_space(d))
+}
+
+/// `Price : numeric [default=0]` -> (`Price : numeric`, its options): a group in square brackets at
+/// the end, after white space (so that `x[1]` stays a name), outside braces.
+fn split_options(p: &str) -> (String, Option<Options>) {
+    let t = strip(p);
+    if !t.ends_with(']') {
+        return (t.to_string(), None);
+    }
+    let chars: Vec<char> = t.chars().collect();
+    let (mut depth, mut braces) = (0i64, 0i64);
+    for k in (0..chars.len()).rev() {
+        match chars.get(k) {
+            Some('}') => braces += 1,
+            Some('{') => braces -= 1,
+            Some(']') if braces == 0 => depth += 1,
+            Some('[') if braces == 0 => {
+                depth -= 1;
+                if depth == 0 {
+                    let before: String = chars.get(..k).map(|c| c.iter().collect()).unwrap_or_default();
+                    if !before.is_empty() && !before.ends_with(is_space) {
+                        return (t.to_string(), None);
+                    }
+                    let inner: String =
+                        chars.get(k + 1..chars.len() - 1).map(|c| c.iter().collect()).unwrap_or_default();
+                    return (strip(&before).to_string(), Some(Options::parse(Some(&inner))));
+                }
+            }
+            _ => {}
+        }
+    }
+    (t.to_string(), None)
 }
 
 /// `address{street, town}` -> (`address`, `street, town`).  Not a command's argument
@@ -124,17 +172,38 @@ impl AttrItem {
     }
 
     pub fn parse(part: &str) -> Result<Self, ItemError> {
-        let mut p = strip_braces(strip(part)).to_string(); // a clist strips one brace layer
-        let key = p.starts_with('*');
-        let unique = unique_mark(&p);
-        if key || unique {
+        let p = strip_braces(strip(part)).to_string(); // a clist strips one brace layer
+        let (mut p, options) = split_options(&p);
+        // the marks, in any order: *key, +unique, !required
+        let (mut key, mut unique, mut required) = (false, false, false);
+        loop {
+            if p.starts_with('*') {
+                key = true;
+            } else if unique_mark(&p) {
+                unique = true;
+            } else if required_mark(&p) {
+                required = true;
+            } else {
+                break;
+            }
             let mut c = p.chars();
             c.next();
             p = strip(c.as_str()).to_string();
         }
         let (label, ty) = split_type(&p);
         let mut label = strip_braces(&label).to_string();
-        let mut item = AttrItem { key, r#type: ty, unique, ..Default::default() };
+        let opt =
+            |k: &str| options.as_ref().and_then(|o| o.get(k)).map(|v| strip_braces(strip(v)).to_string());
+        let mut item = AttrItem {
+            key,
+            r#type: ty,
+            unique,
+            required,
+            default: opt("default"),
+            check: opt("check"),
+            group: opt("unique").filter(|g| !g.is_empty()),
+            ..Default::default()
+        };
         if label.starts_with('/') && label.chars().count() > 1 {
             item.derived = true;
             let pieces = split_tex(label.get(1..).unwrap_or(""), '=');
@@ -205,6 +274,15 @@ impl AttrItem {
         } else if needs_braces(&t, ',') || t.starts_with(['*', '{']) {
             t = format!("{{{t}}}");
         }
+        let mut options = Options::new();
+        for (k, v) in [("default", &self.default), ("check", &self.check), ("unique", &self.group)] {
+            if let Some(v) = v.as_ref().filter(|v| !strip(v).is_empty()) {
+                options.set(k, Some(v));
+            }
+        }
+        if !options.is_empty() {
+            t = format!("{t} {}", options.to_tex());
+        }
         let mark = if self.key {
             "*"
         } else if self.unique {
@@ -212,7 +290,8 @@ impl AttrItem {
         } else {
             ""
         };
-        format!("{mark}{t}")
+        let required = if self.required && !self.key { "!" } else { "" };
+        format!("{mark}{required}{t}")
     }
 }
 
@@ -281,5 +360,34 @@ mod tests {
         let flat: Vec<(AttrItem, usize)> =
             flatten_items(&items).into_iter().map(|(i, d)| (i.clone(), d)).collect();
         assert_eq!(nest_items(flat), items);
+    }
+}
+
+#[cfg(test)]
+mod sql_marks {
+    use super::*;
+
+    #[test]
+    fn required_default_check_and_unique_groups_are_read_and_written() {
+        let it = AttrItem::parse("!Price : numeric(8,2) [default=0, check={Price >= 0}]").unwrap();
+        assert!(it.required && !it.key);
+        assert_eq!((it.text.as_str(), it.r#type.as_deref()), ("Price", Some("numeric(8,2)")));
+        assert_eq!((it.default.as_deref(), it.check.as_deref()), (Some("0"), Some("Price >= 0")));
+        assert_eq!(it.to_tex(), "!Price : {numeric(8,2)} [default=0, check={Price >= 0}]"); // braced, for older packages
+        let it = AttrItem::parse("+!Street [unique=address]").unwrap();
+        assert!(it.unique && it.required);
+        assert_eq!(it.group.as_deref(), Some("address"));
+        assert_eq!(it.to_tex(), "+!Street [unique=address]");
+        // marks in another order; a key is NOT NULL anyway
+        let it = AttrItem::parse("!*Id").unwrap();
+        assert!(it.key && it.required);
+        assert_eq!(it.to_tex(), "*Id");
+        // a bracket that belongs to the name, and `!` followed by a space, stay text
+        assert_eq!(AttrItem::parse("x[1]").unwrap().text, "x[1]");
+        assert_eq!(AttrItem::parse("! x").unwrap().text, "! x");
+        // a default with text
+        let it = AttrItem::parse("Status : varchar(10) [default='new']").unwrap();
+        assert_eq!(it.default.as_deref(), Some("'new'"));
+        assert_eq!(it.to_tex(), "Status : varchar(10) [default='new']");
     }
 }

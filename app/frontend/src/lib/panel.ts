@@ -25,6 +25,12 @@ export interface AttrRow {
   composite: boolean;
   kind: "normal" | "multi-valued" | "derived";
   formula: string;
+  /** NOT NULL (a key always is) */
+  required: boolean;
+  default: string;
+  check: string;
+  /** its unique group */
+  group: string;
 }
 
 export interface CardField {

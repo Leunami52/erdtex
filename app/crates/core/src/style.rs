@@ -189,11 +189,7 @@ impl Style {
     /// The value of a key, or the error the Python app gave for a key this kind of diagram
     /// doesn't have (a `KeyError`).
     pub fn try_get(&self, key: &str) -> Result<&str, String> {
-        self.values
-            .iter()
-            .find(|(k, _)| *k == key)
-            .map(|(_, v)| v.as_str())
-            .ok_or_else(|| crate::text::py_repr(key))
+        self.values.iter().find(|(k, _)| *k == key).map(|(_, v)| v.as_str()).ok_or_else(|| format!("'{key}'"))
     }
 
     pub fn length(&self, key: &str) -> f64 {

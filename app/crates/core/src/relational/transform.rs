@@ -5,8 +5,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::names::{self, drawn_ident, drawn_lower, guess_type, name_key, qualify};
 use super::{
-    Choice, Column, Decision, FkNaming, ForeignKey, Issue, Names, Origin, Overrides, RelNaming, Relation,
-    RelationKind, Schema, Settings, TableId, View,
+    Choice, Column, Decision, FkNaming, ForeignKey, Issue, Names, Origin, Outdated, Overrides, RelNaming,
+    Relation, RelationKind, Schema, Settings, TableId, View,
 };
 use crate::cardinality::{Card, Count, Links, RELATIONSHIPS, label_and_role, parse_card, walk_ends};
 use crate::document::Document;
@@ -28,7 +28,8 @@ pub fn transform(doc: &Document, settings: &Settings, overrides: &Overrides) -> 
     schema
 }
 
-/// A map that keeps the order in which keys first came, as Python's dicts do.
+/// A map that keeps the order in which keys first came: the document's order, so that the schema
+/// lists relations and columns in the order the diagram has them.
 struct Ordered<V> {
     keys: Vec<String>,
     map: HashMap<String, V>,
@@ -115,6 +116,12 @@ struct Attr {
     formula: Option<String>,
     /// a further candidate key
     unique: bool,
+    /// NOT NULL
+    required: bool,
+    default: Option<String>,
+    check: Option<String>,
+    /// a candidate key with the other attributes of the same group
+    group: Option<String>,
 }
 
 impl Attr {
@@ -222,6 +229,8 @@ struct Transformer<'a> {
     own: HashMap<String, TableId>,
     rel_home: HashMap<String, TableId>,
     done_rels: HashSet<String>,
+    /// the stored options (element, key) that decisions used
+    used: HashSet<(String, String)>,
 }
 
 impl<'a> Transformer<'a> {
@@ -253,6 +262,7 @@ impl<'a> Transformer<'a> {
             own: HashMap::new(),
             rel_home: HashMap::new(),
             done_rels: HashSet::new(),
+            used: HashSet::new(),
             st,
         };
         if t.st.rules.is_none() {
@@ -370,6 +380,9 @@ impl<'a> Transformer<'a> {
             flag: false,
             qualifier: String::new(),
             ref_ent: String::new(),
+            default: None,
+            check: None,
+            group: None,
             uid: self.next_uid,
         }
     }
@@ -513,6 +526,7 @@ impl<'a> Transformer<'a> {
         self.phase_views();
         self.finish();
         self.assign_boxes();
+        let outdated = self.outdated();
         let mut relations = self.relations.clone();
         relations.sort_by_key(|id| self.table(*id).kind);
         Schema {
@@ -524,8 +538,29 @@ impl<'a> Transformer<'a> {
             unenforced: self.unenforced,
             rules: self.rules,
             views: self.views,
+            outdated,
             drawn: None,
         }
+    }
+
+    /// The choices stored on elements (`rm`, `rm key`, `rm category`) that no decision used.
+    fn outdated(&self) -> Vec<Outdated> {
+        let mut out = Vec::new();
+        for n in self.doc.nodes() {
+            for key in ["rm", "rm key", "rm category"] {
+                let Some(value) = n.opts.get(key) else { continue };
+                if self.used.contains(&(n.id.clone(), key.to_string())) {
+                    continue;
+                }
+                let reason = if self.decisions.iter().any(|d| d.element_id == n.id) {
+                    format!("{key}={value} isn't one of the choices for '{}' now", self.label(&n.id))
+                } else {
+                    format!("nothing is decided about '{}' any more", self.label(&n.id))
+                };
+                out.push(Outdated { element_id: n.id.clone(), key: key.into(), value: value.into(), reason });
+            }
+        }
+        out
     }
 
     // -- attributes -------------------------------------------------------------------------
@@ -584,7 +619,12 @@ impl<'a> Transformer<'a> {
                     multivalued: n.opts.contains("multivalued"),
                     parts: vec![],
                     formula: n.opts.get("formula").map(str::to_string),
-                    unique: n.opts.contains("unique"),
+                    // `unique` alone: a candidate key of its own; `unique=<group>`: with its group
+                    unique: n.opts.contains("unique") && n.opts.get("unique").is_none_or(|v| v == "true"),
+                    required: n.opts.is_on("required"),
+                    default: n.opts.get("default").map(str::to_string),
+                    check: n.opts.get("check").map(str::to_string),
+                    group: n.opts.get("unique").filter(|v| !v.is_empty() && *v != "true").map(str::to_string),
                 },
                 parts: vec![],
             });
@@ -697,6 +737,10 @@ impl<'a> Transformer<'a> {
             parts,
             formula: it.formula.clone(),
             unique: it.unique,
+            required: it.required,
+            default: it.default.clone(),
+            check: it.check.clone(),
+            group: it.group.clone(),
         };
         for p in &it.parts {
             if p.multivalued && !p.derived {
@@ -711,7 +755,9 @@ impl<'a> Transformer<'a> {
         a
     }
 
-    fn columns_for(&mut self, attr: &Attr, pk_allowed: bool) -> Vec<Column> {
+    /// The columns of an attribute (one per leaf). `owner` names the element whose unique groups they
+    /// belong to.
+    fn columns_for(&mut self, attr: &Attr, pk_allowed: bool, owner: &str) -> Vec<Column> {
         let mut out = Vec::new();
         for leaf in attr.leaves() {
             let given = leaf.ty.clone().filter(|t| !t.is_empty());
@@ -720,8 +766,12 @@ impl<'a> Transformer<'a> {
             let name = self.column_ident(&leaf.name);
             let mut c = self.column(name, ty);
             c.pk = key && pk_allowed;
-            c.nullable = !key;
+            // NOT NULL: a key, or required (a composite attribute's for all its parts)
+            c.nullable = !(key || attr.required || leaf.required);
             c.guessed = given.is_none();
+            c.default = leaf.default.clone().filter(|d| !d.trim().is_empty());
+            c.check = leaf.check.clone().filter(|d| !d.trim().is_empty());
+            c.group = leaf.group.clone().or_else(|| attr.group.clone()).map(|g| format!("{owner}/{g}"));
             out.push(c);
         }
         out
@@ -740,8 +790,17 @@ impl<'a> Transformer<'a> {
         let mut names = Vec::new();
         let prefix =
             self.lower_ident(&if attr.parts.is_empty() { self.label(owner) } else { attr.name.clone() });
-        for mut c in self.columns_for(attr, pk_allowed) {
+        for mut c in self.columns_for(attr, pk_allowed, owner) {
             if nullable_all && !c.pk {
+                if !c.nullable {
+                    let msg = format!(
+                        "{}.{}: NOT NULL can't be kept in {}, where its rows may be of another type",
+                        self.label(owner),
+                        attr.name,
+                        self.table(rel).name
+                    );
+                    self.add_note(msg);
+                }
                 c.nullable = true;
             }
             names.push(self.add_column(rel, c, &prefix, false));
@@ -1013,6 +1072,8 @@ impl<'a> Transformer<'a> {
             self.issue(Severity::Warning, msg, Some(&n.id));
             current = default;
         }
+        let assign = opts.get(current).map(|o| o.assign.clone()).unwrap_or_default();
+        let stored = self.note_used(&n.id, &assign);
         if let Some(o) = opts.get_mut(default) {
             o.assign = vec![("rm".into(), None), ("rm category".into(), None)];
             o.title += "  (default)";
@@ -1030,6 +1091,7 @@ impl<'a> Transformer<'a> {
             involved,
             minor: false,
             rule: "REL-17",
+            stored,
         });
         if let Some(i) = self.isas.get_mut(index) {
             i.option = match current {
@@ -2047,6 +2109,25 @@ impl<'a> Transformer<'a> {
         }
     }
 
+    /// Notes the options stored on `element` that the current choice (`assign`, as the choice sets
+    /// them) matches; whether any did.
+    fn note_used(&mut self, element: &str, assign: &[(String, Option<String>)]) -> bool {
+        let Some(n) = self.nodes.get(element) else { return false };
+        let tokens = |v: &str| {
+            v.split(',').map(|t| strip(t).to_string()).filter(|t| !t.is_empty()).collect::<BTreeSet<_>>()
+        };
+        let mut any = false;
+        for (k, v) in assign {
+            let (Some(v), Some(stored)) = (v, n.opts.get(k)) else { continue };
+            let same = if k == "rm key" { tokens(v) == tokens(stored) } else { strip(stored) == v.as_str() };
+            if same {
+                self.used.insert((element.to_string(), k.clone()));
+                any = true;
+            }
+        }
+        any
+    }
+
     fn decide(
         &mut self,
         head: &DecisionHead,
@@ -2056,6 +2137,8 @@ impl<'a> Transformer<'a> {
         default: usize,
         minor: bool,
     ) -> usize {
+        let assign = opts.get(current).map(|o| o.assign.clone()).unwrap_or_default();
+        let stored = self.note_used(&head.element, &assign);
         if let Some(o) = opts.get_mut(default) {
             let mut assign: Vec<(String, Option<String>)> =
                 o.assign.iter().map(|(k, _)| (k.clone(), None)).collect();
@@ -2075,6 +2158,7 @@ impl<'a> Transformer<'a> {
             involved: head.involved.clone(),
             minor,
             rule: head.rule,
+            stored,
         });
         current
     }
@@ -2626,15 +2710,17 @@ impl<'a> Transformer<'a> {
                         reason: format!("multi-valued attribute {}", a.name),
                     });
                 }
+                // a check applies to each value; NOT NULL, a default and a unique group don't (ER-44)
                 let value = Attr {
                     name: a.name.clone(),
                     key: true,
                     ty: a.ty.clone(),
                     parts: a.parts.clone(),
+                    check: a.check.clone(),
                     ..Attr::default()
                 };
                 let prefix = self.column_ident(&a.name);
-                for mut c in self.columns_for(&value, true) {
+                for mut c in self.columns_for(&value, true, "") {
                     c.origin = Origin::Value;
                     self.add_column(rel, c, &prefix, false);
                 }
@@ -2722,6 +2808,24 @@ impl<'a> Transformer<'a> {
         }
         for v in &mut self.views {
             unique(&mut v.name);
+        }
+        // unique groups: the columns of a group together (in their order), once
+        for id in self.relations.clone() {
+            let Some(r) = self.tables.get_mut(id.0) else { continue };
+            let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+            for c in &r.columns {
+                if let Some(g) = &c.group {
+                    match groups.iter_mut().find(|(k, _)| k == g) {
+                        Some((_, cols)) => cols.push(c.name.clone()),
+                        None => groups.push((g.clone(), vec![c.name.clone()])),
+                    }
+                }
+            }
+            for (_, cols) in groups {
+                if !r.uniques.contains(&cols) {
+                    r.uniques.push(cols);
+                }
+            }
         }
         for id in self.relations.clone() {
             let r = self.table(id);

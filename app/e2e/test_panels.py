@@ -208,6 +208,24 @@ def attribute_lists(u: Panels):
     u.press_css("input[data-name='1']")
     u.press_css("[data-field=attributes] .buttons button:nth-child(3)")     # Up
     check(items() == "*b, a", f"Up takes the current row up ({items()})")
+    # NOT NULL, default, check and unique group (not drawn; for the SQL)
+    u.load(r"\entity{base}(3,3){Base}\attributes{base}{*k, price, code}")
+    u.click(5.2, 3)
+    u.press_css("input[data-required='1']")
+    check(r"!price" in u.text(), f"the Req. tick makes it NOT NULL ({u.text()!r})")
+    u.press_css("input[data-name='1']")
+    for field, value in (("attr-default", "0"), ("attr-check", "price >= 0")):
+        u.press_css(f"#{field}")
+        u.d.type(value)
+        u.d.keys("Tab")
+        u.d.frames(3)
+    check(r"!price [default=0, check={price >= 0}]" in u.text(), f"default and check below the table ({u.text()!r})")
+    u.press_css("input[data-name='2']")
+    u.press_css("#attr-group")
+    u.d.type("sku")
+    u.d.keys("Tab")
+    u.d.frames(3)
+    check(r"code [unique=sku]" in u.text(), f"a unique group ({u.text()!r})")
 
 
 def element_fields(u: Panels):

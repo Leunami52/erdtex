@@ -447,6 +447,62 @@ pub fn quote_ident(name: &str, dialect: &str, quote: Quote) -> String {
     }
 }
 
+/// An SQL expression written in the diagram (a formula, a check), with each name that is a column of
+/// the relation (case ignored) written as the script writes that column: quoted where the script
+/// quotes it, so that the expression finds it with *Quote all names* too. A name followed by `(` is a
+/// function and stays; so do text in `'…'`, names in `"…"` and numbers.
+pub fn sql_expression(expr: &str, columns: &[String], q: &dyn Fn(&str) -> String) -> String {
+    let chars: Vec<char> = expr.chars().collect();
+    let at = |k: usize| chars.get(k).copied();
+    let take = |a: usize, b: usize| chars.get(a..b).map(|s| s.iter().collect::<String>()).unwrap_or_default();
+    let mut out = String::new();
+    let mut i = 0;
+    while let Some(c) = at(i) {
+        if c == '\'' || c == '"' {
+            // to the closing quote; a doubled quote is part of the text
+            let start = i;
+            i += 1;
+            while let Some(d) = at(i) {
+                if d == c {
+                    if at(i + 1) == Some(c) {
+                        i += 2;
+                        continue;
+                    }
+                    break;
+                }
+                i += 1;
+            }
+            i = (i + 1).min(chars.len());
+            out.push_str(&take(start, i));
+        } else if c.is_ascii_digit() {
+            let start = i;
+            while at(i).is_some_and(|d| d.is_ascii_alphanumeric() || d == '.' || d == '_') {
+                i += 1;
+            }
+            out.push_str(&take(start, i));
+        } else if c.is_alphabetic() || c == '_' {
+            let start = i;
+            while at(i).is_some_and(|d| d.is_alphanumeric() || d == '_' || d == '$') {
+                i += 1;
+            }
+            let word = take(start, i);
+            let mut j = i;
+            while at(j).is_some_and(char::is_whitespace) {
+                j += 1;
+            }
+            let function = at(j) == Some('(');
+            match columns.iter().find(|col| col.eq_ignore_ascii_case(&word)) {
+                Some(col) if !function => out.push_str(&q(col)),
+                _ => out.push_str(&word),
+            }
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    out
+}
+
 /// `\s*([A-Za-z][A-Za-z0-9_ ]*?)\s*(?:\(\s*([^)]*?)\s*\))?\s*`, read as Python's `re.fullmatch`:
 /// (name, arguments).
 fn type_parts(t: &str) -> Option<(String, Option<String>)> {
@@ -677,11 +733,17 @@ pub fn to_sql(
         let mut defs = Vec::new();
         let width = rel.columns.iter().map(|c| q(&c.name).chars().count()).max().unwrap_or(0);
         let mut checks = Vec::new();
+        let names: Vec<String> = rel.columns.iter().map(|c| c.name.clone()).collect();
         for c in &rel.columns {
             let (t, emulated, _) = sql_type(&c.ty, dialect, strlen);
             let mut d = format!("    {}  {t}", ljust(&q(&c.name), width));
             if c.flag {
                 d += &format!(" DEFAULT {}", if dialect == "postgresql" { "FALSE" } else { "0" });
+            } else if let Some(v) = &c.default {
+                d += &format!(" DEFAULT {v}");
+            }
+            if let Some(check) = &c.check {
+                checks.push((c.name.clone(), sql_expression(check, &names, &q)));
             }
             if !c.nullable || c.pk {
                 d += " NOT NULL";
@@ -758,7 +820,15 @@ pub fn to_sql(
     if !schema.views.is_empty() {
         out.push("-- derived attributes; the formulas are written as in the diagram".into());
         for v in &schema.views {
-            let cols: String = v.columns.iter().map(|(n, f)| format!(", ({f}) AS {}", q(n))).collect();
+            let names: Vec<String> = schema
+                .table(v.relation)
+                .map(|r| r.columns.iter().map(|c| c.name.clone()).collect())
+                .unwrap_or_default();
+            let cols: String = v
+                .columns
+                .iter()
+                .map(|(n, f)| format!(", ({}) AS {}", sql_expression(f, &names, &q), q(n)))
+                .collect();
             out.push(format!(
                 "CREATE VIEW {} AS SELECT t.*{cols} FROM {} t;",
                 q(&v.name),
@@ -796,6 +866,24 @@ pub fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_in_expressions_are_the_columns() {
+        let cols = ["firstName".to_string(), "lastName".to_string(), "year".to_string()];
+        let all = |n: &str| quote_ident(n, "postgresql", Quote::All);
+        assert_eq!(
+            sql_expression("FirstName || ' ' || LASTNAME", &cols, &all),
+            "\"firstName\" || ' ' || \"lastName\""
+        );
+        // functions, text, quoted names and numbers stay; so does what isn't a column
+        assert_eq!(
+            sql_expression("YEAR(now()) - year + 1e3 || 'year' || \"year\" || other", &cols, &all),
+            "YEAR(now()) - \"year\" + 1e3 || 'year' || \"year\" || other"
+        );
+        assert_eq!(sql_expression("'it''s firstName'", &cols, &all), "'it''s firstName'");
+        let needed = |n: &str| quote_ident(n, "postgresql", Quote::Needed);
+        assert_eq!(sql_expression("firstname || lastname", &cols, &needed), "firstName || lastName");
+    }
 
     #[test]
     fn types_and_names() {

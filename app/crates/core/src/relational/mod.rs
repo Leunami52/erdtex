@@ -42,8 +42,8 @@ mod transform;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use format::{
-    DIALECTS, FORMATS, MARKDOWN_LEGEND, Marks, Quote, dialect_name, md_escape, quote_ident, render, sql_type,
-    tex_escape, to_latex, to_markdown, to_sql, to_text,
+    DIALECTS, FORMATS, MARKDOWN_LEGEND, Marks, Quote, dialect_name, md_escape, quote_ident, render,
+    sql_expression, sql_type, tex_escape, to_latex, to_markdown, to_sql, to_text,
 };
 pub use names::{column_ident, guess_type, lower_ident, name_key, relation_ident};
 pub use transform::transform;
@@ -97,6 +97,12 @@ pub struct Column {
     pub qualifier: String,
     /// foreign keys: the entity referred to
     pub ref_ent: String,
+    /// the default value, SQL as written in the diagram
+    pub default: Option<String>,
+    /// a check constraint, SQL as written in the diagram
+    pub check: Option<String>,
+    /// a candidate key with the other columns of the same group: `owner/group`
+    pub group: Option<String>,
     /// stays the same while the column is renamed and moved
     pub(crate) uid: usize,
 }
@@ -233,6 +239,17 @@ pub struct Decision {
     pub minor: bool,
     /// the rule in the rule books that describes it
     pub rule: &'static str,
+    /// the current choice comes from options stored on the element (not the default)
+    pub stored: bool,
+}
+
+/// A choice stored on an element (`rm=…`) that no decision uses any more.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outdated {
+    pub element_id: String,
+    pub key: String,
+    pub value: String,
+    pub reason: String,
 }
 
 /// A problem found while transforming.
@@ -266,6 +283,8 @@ pub struct Schema {
     pub unenforced: Vec<String>,
     pub rules: String,
     pub views: Vec<View>,
+    /// stored choices that no decision uses any more
+    pub outdated: Vec<Outdated>,
     /// the same schema with names as drawn, for its text forms
     pub drawn: Option<Box<Schema>>,
 }

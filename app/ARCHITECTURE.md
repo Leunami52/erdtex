@@ -3,6 +3,8 @@
 How to use it is in [`README.md`](README.md). This file explains the structure, the rules the code follows,
 how to add each kind of thing, and how it is tested. ERDTeX was ported from an earlier
 version in Python and Qt; while it was ported, every result was compared with that version's, case by case.
+Since 4.2.0 it no longer follows that version: correct, and faithful to what LaTeX prints, is the measure,
+and the snapshot tests keep the record of its behaviour.
 
 ## The parts
 
@@ -10,6 +12,7 @@ version in Python and Qt; while it was ported, every result was compared with th
 crates/core/        the core: everything that doesn't need a window
 crates/core-wasm/   the core's interface for the page (WebAssembly)
 crates/pdf-wasm/    the website's PDF export (svg2pdf as WebAssembly, loaded when needed)
+crates/devtool/     developer commands: a diagram as SVG (tools/compare_latex.py), SQL variants (tools/check_sql.py)
 src-tauri/          the Rust side of the desktop app: files, settings, pdflatex, exports, self-test
 frontend/           the page: TypeScript and Svelte, built with Vite
 e2e/                the window driven by WebDriver (tauri-driver)
@@ -32,13 +35,13 @@ In the direction of their dependencies; a module only uses those above it:
 
 | Module | What it does |
 |---|---|
-| `text` | String helpers that behave like the Python functions the file format began with (`strip`, number formatting) |
+| `text` | How the file format reads white space and numbers and writes numbers (`strip`, `parse_float`, `fmt_num`, `round_to`) |
 | `texscan` | The scanner for the file syntax: finds arguments exactly as TeX and xparse do |
 | `model` | Elements, coordinates, options, attribute items; canonical output |
 | `document` | A diagram file: reading, lossless writing, editing helpers, and the table of commands |
 | `latex_text` | Approximate typesetting of labels (fonts, sizes, maths, special characters) |
 | `colors`, `style` | xcolor expressions; the packages' style keys and their defaults |
-| `fonts` | Text metrics from the bundled fonts: as LaTeX sets them (design sizes), or as the Python app measures (for comparing) |
+| `fonts` | Text metrics from the bundled fonts, as LaTeX sets them (the design size LaTeX chooses for each size) |
 | `geometry` | Node shapes, border points, anchors and edge segments as TikZ computes them |
 | `cardinality`, `generalisation` | What labels and generalisation types mean; the two notations, converting between them |
 | `rules` | The modelling rules: connections the editor refuses (`can_connect`, `refusal` with its rule), and `check` with its problems and fixes; each problem names its rule in the rule books (`rulebook/`, see its README) |
@@ -67,9 +70,9 @@ crow's foot, GSM labels), `attributes` (compact lists and ovals), `other` (notes
 
 - An error while laying out one element becomes a warning on that element, and what was drawn before
   it stays. Functions return `Fallible`, and stop with `?` at the same points as the Python code did.
-- Python's arithmetic is kept where it differs from Rust's: `py_mod` for `%`, `round_half_even` for
-  `round()`, `py_sum` for `sum()` of floats (compensated since Python 3.12; it decides ties between
-  boxes of the same area), `py_float` / `py_int` with Python's error messages.
+- Plain Rust arithmetic: `rem_euclid` for angles, `round` (halves away from zero, as pgfmath for the
+  positive values involved), ordinary sums. Where TeX decides a tie its own way (labels of a line at
+  exactly 45°), the code follows TeX.
 - Steps that need all edges first (ovals, cardinalities beside edges, labels beside shapes) are
   collected while laying out the elements and done afterwards, in that order.
 
@@ -93,8 +96,8 @@ the package treat it as an entity type at a line to a relationship type (where t
   Python code holds on to the object.
 - A decision is a list of `Choice`s, each with the element options it sets (`rm=...`); `Overrides` try
   other choices without changing the document. The default choice writes nothing.
-- Python's dict order is kept where it shows (`Ordered` in `transform.rs`), and Python's integers in
-  labels: a `Count` has any number of digits.
+- Relations and columns come in the diagram's order (`Ordered` in `transform.rs` keeps the order in which
+  keys first came), and a `Count` in a label has any number of digits, so no label overflows.
 ### The editor
 
 `editor.rs` takes pointer and key events in diagram coordinates (TeX points, y up) and changes the document
@@ -126,6 +129,16 @@ new field is a row in `panel.rs` — the page draws every kind of field already.
 The Relational Schema / SQL window (`rmwindow`) and GSM → ER (`gsm2er` with `newdefaults`) work the same
 way; `core-wasm` hands their data to the page as JSON (`json.rs`, written by hand in Milestone 6 to keep
 the WebAssembly small; if it grows, `serde_json` is the tried and trusted replacement).
+
+**Choices kept in the files (4.2.0).** Both conversions read their choices back from the diagram and say
+which ones no longer apply. ER → SQL: the options are `rm`, `rm key` and `rm category` on elements, as
+before. `transform` notes each option a decision uses (`note_used`, before a default's assignment is
+blanked), marks such a decision `Decision::stored`, and lists the options nobody used in
+`Schema::outdated`. GSM → ER: each question records the elements it is about
+(`ConversionChoice::anchors`); its answer is the dialog's, else `er=` on those elements, else the default.
+`store_answers` writes all of them, and the settings into `\setup`; `Conversion::outdated` lists the `er=`
+options no question used. In both cases `rules` reports outdated options as hints with a fix that removes
+the option (REL-26, G2E-14); the window and the dialog list them with *Remove*.
 
 ## The window
 
@@ -288,7 +301,7 @@ byte, which a test checks for every diagram in the repository and a property tes
 - **a rule check:** a function in `rules.rs` called from `check_er` or `check_gsm`; a problem names its
   element, and a button that solves it is a `FixAction` (a new kind of change is a new variant and its
   case in `Fix::apply`).
-- **a decision of the transformation:** where the Python code has one, `transform.rs` builds `Choice`s
+- **a decision of the transformation:** where the rules leave a choice, `transform.rs` builds `Choice`s
   and calls `decide`; the choice is read back from the element's `rm...` options with `opt`.
 - **an SQL dialect:** its name in `DIALECTS`, its types in `sql_type`, and its differences in `to_sql`;
   then run its scripts in that database by hand, and add its snapshot.
@@ -308,7 +321,8 @@ byte, which a test checks for every diagram in the repository and a property tes
 - unit tests next to the code (`cargo test -p diagram-core`)
 - `crates/core/tests/files.rs`: every diagram of the repository round-trips
 - `crates/core/tests/properties.rs`: random input never panics, and is written back unchanged; laying it out
-  and writing it as SVG never panics either
+  and writing it as SVG never panics either; damaged copies of the real diagrams never panic; in random
+  well-formed ER diagrams every foreign key refers to a primary key
 - `crates/core/tests/layout.rs`: layout tests (from version 2's), with reference values from LaTeX
 - `crates/core/tests/semantics.rs`: rules, schemas and GSM -> ER on worked examples (the diagrams in
   `tests/data/rm_examples.json` and `test_diagrams/`)
@@ -346,8 +360,12 @@ byte, which a test checks for every diagram in the repository and a property tes
   (as a download), keeping diagrams and settings across reloads, refusing a non-diagram, PNG, SVG and PDF
   exports, the LaTeX preview greyed out, the packages as a zip, the website's keys and Help entries, working
   offline
-- `tools/check_sql.py`: every test diagram's SQL (from the snapshots) executed twice in SQLite, and in
-  PostgreSQL where it is installed
+- `tools/check_sql.py`: the SQL of every ER test diagram, sample and example in every variant (both naming
+  styles; as stored with both quotings and both rule sets; every other option of every decision, from
+  `devtool sql-variants`), executed twice in SQLite, in PostgreSQL where it is installed, and in Oracle
+  Free on request (`tools/check_sql.py oracle`, a release check)
+- `tools/compare_latex.py FILE OUT.png`: a diagram as LaTeX draws it above the core's drawing, to compare
+  by eye
 - `crates/core/tests/samples.rs`: the sample diagrams have no problem of any kind, nothing overlapping, no line
   through an element or across another, and convert
 - `crates/core/tests/snapshots.rs`: every test diagram (`test_diagrams/`, `tests/data/rm_examples.json`) with its

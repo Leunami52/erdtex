@@ -33,9 +33,9 @@
 \newcommand\opt[1]{\texttt{[}#1\texttt{]}}
 
 \title{\textbf{erdiagram} --- ER diagrams for \LaTeX\\[2pt]
-  \large with n-notation, min-max cardinalities or crow's foot symbols, version 3.1.0}
+  \large with n-notation, min-max cardinalities or crow's foot symbols, version 3.2.0}
 \author{Leunami52}
-\date{2026-12-05}
+\date{2026-12-10}
 
 \begin{document}
 \maketitle
@@ -85,6 +85,16 @@ optional position $(x,y)$ is a TikZ coordinate (in cm) and the
 \meta{label} is what is printed. Options are \texttt{key=value} pairs;
 options the package does not know are passed on to TikZ, so everything
 TikZ offers is still available.
+
+% =====================================================================
+\section{New in version 3.2}
+
+\begin{itemize}
+\item For the relational schema of the desktop editor, never drawn: \verb|!name| (NOT NULL), and a group
+  at the end of an attribute, \verb|price : numeric(8,2) [default=0, check={price >= 0}, unique=g]|
+  (section~\ref{sec:sqlmarks}).
+\item A comma inside square brackets doesn't end an attribute either.
+\end{itemize}
 
 % =====================================================================
 \section{New in version 3.1}
@@ -521,6 +531,34 @@ Mark the others with a plus: \verb|+email|. Nothing of this is drawn; the deskto
 editor makes them \texttt{UNIQUE} constraints. A name that starts with a number, such as \verb|+49 phone|,
 stays a name. In an oval, it's the option \texttt{unique}.
 
+\subsection{NOT NULL, defaults, checks and unique groups}\label{sec:sqlmarks}
+
+More for the relational schema of the desktop editor, none of it drawn. A \verb|!| before the name makes
+the column NOT NULL (with \verb|*| or \verb|+| in any order: \verb|+!email|). A group in square brackets at
+the end of an attribute, after a space, adds a default value, a check and a unique group:
+
+\begin{center}
+\verb|!price : numeric(8,2) [default=0, check={price >= 0}]|\qquad
+\verb|street [unique=address], town [unique=address]|
+\end{center}
+
+The default and the check are SQL; a value with a comma or an equals sign goes in braces. The attributes
+of one element with the same group are one candidate key together, a \texttt{UNIQUE} constraint over
+all their columns. A name with brackets that belong to it, such as \verb|x[1]|, stays a name: the group
+needs the space before it. In an oval, these are the options \texttt{required}, \texttt{default=},
+\texttt{check=} and \texttt{unique=}\meta{group}.
+
+\begin{example}
+\begin{erdiagram}
+  \entity{p}(0,0){Product}
+  \attributes{p}{*No,
+    !price [default=0,
+      check={price >= 0}],
+    street [unique=a],
+    town [unique=a]}
+\end{erdiagram}
+\end{example}
+
 \subsection{Keys of weak entity types}
 
 The key of a weak entity type is only unique together with its owner, and is
@@ -571,7 +609,9 @@ ignore these positions, so a file can go back and forth.
 
 The classic notation (Chen's): attributes as
 ellipses. Options: \texttt{key} (underlined), \texttt{unique} (a further
-candidate key, not drawn), \texttt{derived} (dashed), \texttt{formula=}\meta{SQL} (how a
+candidate key, not drawn; \texttt{unique=}\meta{group} with the others of a group), \texttt{required},
+\texttt{default=} and \texttt{check=} (NOT NULL, a default value and a check in SQL, not drawn,
+section~\ref{sec:sqlmarks}), \texttt{derived} (dashed), \texttt{formula=}\meta{SQL} (how a
 derived attribute is computed, only used by the relational schema of the desktop
 editor), \texttt{multivalued} (double border), \texttt{composite} (rounded box for
 aggregated attributes), \texttt{type=}\meta{type} (section~\ref{sec:types}) and
@@ -879,7 +919,8 @@ rm name=\meta{name} & on entities and relationships: the name of the
 The kinds of attributes have a fixed mapping. The parts of a composite attribute become
 columns, with its name as a prefix only on a clash. A multi-valued attribute gets a relation of
 its own, with the owner's key and the value. A derived attribute isn't stored; with a
-\texttt{formula}, a view in the SQL script computes it. A further candidate key becomes
+\texttt{formula}, a view in the SQL script computes it; the formula's names of columns are written as the
+script writes those columns (quoted where it quotes them). A further candidate key becomes
 \texttt{UNIQUE}, where NULL stays allowed.
 
 An associative entity type (section~\ref{sec:associative}) always gets a relation of its own,

@@ -37,6 +37,9 @@ attribute each is.
 | parts indented below it | rounded rectangle, with its parts linked | `Name{First, Last}` | composite |
 | `Born : date` | the same | `Born : date` | its data type, shown when *Show data types* is on |
 | not drawn | not drawn | `+Passport` | a further candidate key (*Unique*) |
+| not drawn | not drawn | `!Name`, option `required` | NOT NULL in SQL (*Req.*, REL-24) |
+| not drawn | not drawn | `Price [default=0, check={Price >= 0}]`, options `default=`, `check=` | the column's default value and a check in SQL (REL-24) |
+| not drawn | not drawn | `Street [unique=address]`, option `unique=address` | a candidate key together with the others of the group (REL-25) |
 
 **Why.** One symbol per kind of element, and one mark per kind of attribute, make a diagram readable
 at a glance and say exactly what the checks and conversions read from it.

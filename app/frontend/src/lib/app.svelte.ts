@@ -885,7 +885,11 @@ export class App {
 
   /** Runs `f` on the active tab's diagram, then settles. */
   edit<T>(f: (d: Diagram) => T): T {
-    const tab = this.current;
+    return this.editTab(this.current, f);
+  }
+
+  /** Runs `f` on a tab's diagram, then settles it. */
+  editTab<T>(tab: Tab, f: (d: Diagram) => T): T {
     const before = tab.diagram.revision();
     const r = f(tab.diagram);
     this.settle(tab, before);

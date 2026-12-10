@@ -163,29 +163,12 @@ pub enum Metrics {
     /// as LaTeX sets it: the design size LaTeX chooses for each size
     #[default]
     DesignSizes,
-    /// as the Python app measures (Qt with the 10 pt fonts scaled; monospace is never bold);
-    /// used to compare the two layouts
-    TenPoint,
 }
-
-/// The pixel size at which the Python app has Qt measure text.
-const QT_REFERENCE_PX: f64 = 100.0;
 
 /// The font file a run is set in.
 pub fn font_file(style: Style, size: f64, metrics: Metrics) -> &'static str {
     match metrics {
         Metrics::DesignSizes => design_font(style, size),
-        Metrics::TenPoint => match (style.family, style.bold, style.italic) {
-            (Family::Mono, _, _) => "lmmono10-regular",
-            (Family::Roman, false, false) => "lmroman10-regular",
-            (Family::Roman, false, true) => "lmroman10-italic",
-            (Family::Roman, true, false) => "lmroman10-bold",
-            (Family::Roman, true, true) => "lmroman10-bolditalic",
-            (Family::Sans, false, false) => "lmsans10-regular",
-            (Family::Sans, false, true) => "lmsans10-oblique",
-            (Family::Sans, true, false) => "lmsans10-bold",
-            (Family::Sans, true, true) => "lmsans10-boldoblique",
-        },
     }
 }
 
@@ -213,17 +196,8 @@ pub fn shape_text(file: &str, text: &str) -> Option<Shaped> {
     Some(Shaped { glyphs: out, advance: x, units_per_em: f64::from(face.units_per_em()) })
 }
 
-/// The advance of each glyph of `text` (kerning included), in font units.
-fn glyph_advances(file: &str, text: &str) -> Vec<i64> {
-    let Some(face) = face(file) else { return vec![] };
-    let mut buffer = UnicodeBuffer::new();
-    buffer.push_str(text);
-    let glyphs = rustybuzz::shape(face, &[], buffer);
-    glyphs.glyph_positions().iter().map(|p| i64::from(p.x_advance)).collect()
-}
-
 /// (width, height above the baseline, depth below it) in pt: the advance, and the ink of the
-/// glyphs, as TeX's box dimensions and Qt's `tightBoundingRect` give them.  White space has no
+/// glyphs, as TeX's box dimensions give them.  White space has no
 /// height or depth.
 pub fn run_metrics(style: Style, size: f64, text: &str, metrics: Metrics) -> (f64, f64, f64) {
     let file = font_file(style, size, metrics);
@@ -233,15 +207,7 @@ pub fn run_metrics(style: Style, size: f64, text: &str, metrics: Metrics) -> (f6
         return (0.0, 0.0, 0.0);
     };
     let scale = size / upem;
-    let width = match metrics {
-        Metrics::DesignSizes => advance as f64 * scale,
-        // Qt (FreeType) scales each advance to 1/64 pixel at 100 px and truncates
-        Metrics::TenPoint => {
-            let x_scale = (6400i64 << 16) / (upem as i64).max(1);
-            let px64: i64 = glyph_advances(file, text).iter().map(|a| (a * x_scale) >> 16).sum();
-            px64 as f64 / 64.0 * size / QT_REFERENCE_PX
-        }
-    };
+    let width = advance as f64 * scale;
     if text.chars().all(crate::text::is_space) {
         return (width, 0.0, 0.0);
     }
@@ -252,15 +218,7 @@ pub fn run_metrics(style: Style, size: f64, text: &str, metrics: Metrics) -> (f6
             bottom = bottom.max(-(f64::from(r.y_min) + dy as f64));
         }
     }
-    match metrics {
-        Metrics::DesignSizes => (width, top * scale, bottom * scale),
-        // Qt measures the ink in whole pixels of its 100 px reference size, rounded outwards
-        Metrics::TenPoint => {
-            let px =
-                |units: f64| (units * QT_REFERENCE_PX / upem - 1e-9).ceil().max(0.0) * size / QT_REFERENCE_PX;
-            (width, px(top), px(bottom))
-        }
-    }
+    (width, top * scale, bottom * scale)
 }
 
 /// The outline of a glyph, in font units (y up), as path operations.

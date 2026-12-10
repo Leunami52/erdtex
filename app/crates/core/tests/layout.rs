@@ -375,3 +375,27 @@ fn a_line_at_45_degrees_puts_its_labels_where_tex_does() {
     // a real difference still decides
     assert_eq!(choose_side("auto", -1.0, -3.0), choose_side("right", -1.0, -3.0));
 }
+
+#[test]
+fn chen_ovals_are_drawn_on_top_and_gsm_nodes_ignore_er_options() {
+    // the package draws the ovals last: a shape defined later doesn't cover them
+    let doc = er(
+        "\\setup{attribute style=chen}\n\\entity{p}(0,0){P}\n\\attributes{p}{a, b}\n\\relationship{r}(1.6,0){R}",
+    );
+    let lay = layout(&doc, &DummyEngine);
+    let z = |i: usize| lay.gfx[i].z;
+    assert!(z(2) > z(3), "the ovals ({}) above the relationship ({})", z(2), z(3));
+    // a GSM node with ER options is drawn (LaTeX reports an error and draws it), with a warning
+    let doc = Document::parse("\\abstract[dependency=E]{a}(0,0){A}", Kind::Gsm).unwrap();
+    let lay = layout(&doc, &DummyEngine);
+    assert!(lay.gfx[0].shape.is_some(), "drawn");
+    assert!(lay.gfx[0].warnings.iter().any(|w| w.contains("'dependency' is an option of ER diagrams")));
+    // an IS_A hexagon ignores `aspect`, but LaTeX stops at one that isn't a number
+    let doc = er("\\entity{p}(0,0){P}\n\\isa[aspect=x]{g}(0,-2){p}{cd}");
+    let lay = layout(&doc, &DummyEngine);
+    assert!(
+        lay.gfx[1].warnings.iter().any(|w| w.contains("the aspect 'x' is not a number")),
+        "{:?}",
+        lay.gfx[1].warnings
+    );
+}

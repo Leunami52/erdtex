@@ -589,10 +589,11 @@ impl Segment {
             None => (self.p3.0 - self.p0.0).hypot(self.p3.1 - self.p0.1),
             Some(_) => {
                 let pts: Vec<Pt> = (0..=16).map(|k| self.point(f64::from(k) / 16.0)).collect();
-                crate::text::py_sum(pts.windows(2).map(|w| match w {
+                (pts.windows(2).map(|w| match w {
                     [a, b] => (b.0 - a.0).hypot(b.1 - a.1),
                     _ => 0.0,
                 }))
+                .sum::<f64>()
             }
         }
     }

@@ -1049,3 +1049,48 @@ fn the_tool_places_an_associative_entity_type() {
     assert!(text(&ed).contains(r"\relationship[associative]"), "{}", text(&ed));
     assert!(diagram_core::editor::palette(Kind::Er).iter().any(|(_, t)| t.contains(&"associative entity")));
 }
+
+#[test]
+fn attributes_take_not_null_default_check_and_a_unique_group() {
+    let mut ed = editor("\\entity{p}(0,0){Product}\n\\attributes{p}{*No, Price, Code}\n", Kind::Er);
+    let key = ed.doc().elements.iter().find(|e| matches!(e.body, Body::Attributes(_))).unwrap().key;
+    select_key(&mut ed, key);
+    assert_eq!(set(&mut ed, "attr.required.1", "true"), Outcome::Row { row: 1, edit: false });
+    set(&mut ed, "attr.default.1", "0");
+    set(&mut ed, "attr.check.1", "Price >= 0");
+    set(&mut ed, "attr.group.2", "sku");
+    assert!(
+        text(&ed).contains("\\attributes{p}{*No, !Price [default=0, check={Price >= 0}], Code [unique=sku]}"),
+        "{}",
+        text(&ed)
+    );
+    // the key's tick stays: a key is NOT NULL anyway
+    assert_eq!(set(&mut ed, "attr.required.0", "true"), Outcome::Done);
+    let f = select_key(&mut ed, key);
+    let Some(Field::Attributes(rows)) = f.field("attributes") else { panic!() };
+    assert!(rows[0].required && rows[1].required && !rows[2].required);
+    assert_eq!(
+        (rows[1].default.as_str(), rows[1].check.as_str(), rows[2].group.as_str()),
+        ("0", "Price >= 0", "sku")
+    );
+    // emptying a field removes it
+    set(&mut ed, "attr.check.1", "");
+    assert!(text(&ed).contains("!Price [default=0]"), "{}", text(&ed));
+}
+
+#[test]
+fn chen_attributes_take_them_as_options() {
+    let mut ed = editor("\\entity{c}(0,0){Customer}\n\\attribute[of=c]{e}(2,1){Email}\n", Kind::Er);
+    let f = select(&mut ed, "e");
+    assert!(has_row(&f, "Unique together") && has_row(&f, "Default value") && has_row(&f, "Check"));
+    set(&mut ed, "opt:required", "true");
+    set(&mut ed, "chen-group", "contact");
+    set(&mut ed, "opt:check", "Email <> ''");
+    let t = text(&ed);
+    assert!(t.contains("required") && t.contains("unique=contact") && t.contains("check=Email <> ''"), "{t}");
+    let f = select(&mut ed, "e");
+    assert!(!checked(&f, "opt:unique").0, "the group isn't a candidate key of its own");
+    assert!(!format!("{:?}", f.field("more")).contains("required"), "not under More options");
+    set(&mut ed, "chen-group", "");
+    assert!(!text(&ed).contains("unique"), "{}", text(&ed));
+}

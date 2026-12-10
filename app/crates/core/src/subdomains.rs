@@ -67,11 +67,10 @@ pub fn boxes_of(doc: &Document, layout: &Layout<'_>) -> Vec<SubdomainBox> {
             pts = vec![(*x1, *y1), (*x2, *y1), (*x2, *y2), (*x1, *y2)];
         }
         let n = pts.len();
-        let twice = crate::text::py_sum(
-            (0..n)
-                .filter_map(|k| Some((pts.get(k)?, pts.get((k + 1) % n)?)))
-                .map(|(a, b)| a.0 * b.1 - b.0 * a.1),
-        );
+        let twice = ((0..n)
+            .filter_map(|k| Some((pts.get(k)?, pts.get((k + 1) % n)?)))
+            .map(|(a, b)| a.0 * b.1 - b.0 * a.1))
+        .sum::<f64>();
         out.push(SubdomainBox {
             element: el.key,
             label: s.label.clone(),

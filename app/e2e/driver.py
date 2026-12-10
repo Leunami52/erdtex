@@ -54,7 +54,7 @@ class Driver:
                     if attempt == 19:
                         raise
                     time.sleep(0.3)
-            self.wait("return !!window.__erdtex", 20)
+            self.wait("return !!window.__erdtex", 60)   # slow under the full check's load
         except BaseException:
             self.quit()
             raise

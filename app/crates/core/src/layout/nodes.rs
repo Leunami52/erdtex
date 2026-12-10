@@ -8,7 +8,6 @@ use crate::generalisation::words;
 use crate::geometry::{self as g, CM, COMPASS, PathOp, Shape};
 use crate::latex_text::{Fmt, font_switches};
 use crate::model::{Node, Options, Point};
-use crate::text::py_mod;
 
 /// A label beside a shape: a generalisation's type, or the label of an aggregation / grouping.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,7 +116,18 @@ impl Layout<'_> {
         } else {
             (Some(format!("{pre} font")), Some(format!("{pre} text")))
         };
-        let dep = opts.get("dependency");
+        // `weak` and `dependency` are ER options: the GSM package doesn't know them (LaTeX reports an
+        // error and draws the node without them), so neither does the drawing
+        let dep = if er { opts.get("dependency") } else { None };
+        if !er {
+            for k in ["dependency", "weak"] {
+                if opts.contains(k) {
+                    gfx.warnings.push(format!(
+                        "'{k}' is an option of ER diagrams; LaTeX reports an error for it here"
+                    ));
+                }
+            }
+        }
         if let Some(dep) = dep {
             label = format!(
                 "{{\\color{{{}}}{} {dep}}}\\\\[-2pt]{label}",
@@ -165,8 +175,8 @@ impl Layout<'_> {
         };
         let (fill, draw) = (fill.to_string(), draw.to_string());
         let mut paint = self.common_paint(opts, &fill, &draw, lw0)?;
-        if opts.is_on("weak") || opts.contains("dependency") && dep.is_some() {
-            paint.double = Some(if er { self.style.length("weak double distance") } else { 2.0 });
+        if er && (opts.is_on("weak") || dep.is_some()) {
+            paint.double = Some(self.style.length("weak double distance"));
         }
         if er && pre == "attribute" {
             if opts.contains("derived") {
@@ -191,8 +201,12 @@ impl Layout<'_> {
             }
         };
         let lw = paint.width;
-        // only a diamond reads `aspect` (an IS_A drawn as a hexagon ignores it, even if invalid)
+        // only a diamond reads `aspect`; an IS_A drawn as a hexagon ignores it, but LaTeX still reads the
+        // value, and stops with an error where it isn't a number
         let hexagon = isa && st.get("isa shape") == "hexagon";
+        if hexagon && let Some(a) = opts.get("aspect").filter(|a| crate::text::parse_float(a).is_none()) {
+            gfx.warnings.push(format!("the aspect '{a}' is not a number; LaTeX reports an error for it"));
+        }
         let aspect = if pre == "rel" && !hexagon {
             float_opt(opts.get("aspect"), st.number("rel aspect"))?
         } else {
@@ -492,7 +506,7 @@ impl Layout<'_> {
             }
             let mut score = 180.0f64;
             for (_, a) in self.angles.get(ident).map_or(&[][..], Vec::as_slice) {
-                score = score.min(py_mod(cand - a, 360.0).min(py_mod(a - cand, 360.0)));
+                score = score.min((cand - a).rem_euclid(360.0).min((a - cand).rem_euclid(360.0)));
             }
             if score > best_score {
                 best = name;

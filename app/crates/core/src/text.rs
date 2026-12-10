@@ -1,17 +1,17 @@
-//! Small string helpers that behave like the Python functions the file format was first
-//! written with, so that both apps read and write files identically.
+//! Small string and number helpers: how the file format reads white space and numbers, and how it
+//! writes numbers.
 
-/// Python's `str.isspace()`: Unicode white space, plus the four ASCII "information separators".
+/// White space in a file: Unicode white space, plus the four ASCII "information separators".
 pub fn is_space(c: char) -> bool {
     c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }
 
-/// Python's `str.strip()`.
+/// Without white space at either end.
 pub fn strip(s: &str) -> &str {
     s.trim_matches(is_space)
 }
 
-/// Python's `str.isalpha()`, close enough for TeX control words.
+/// A letter, for TeX control words.
 pub fn is_alpha(c: char) -> bool {
     c.is_alphabetic()
 }
@@ -27,21 +27,21 @@ pub fn from(s: &str, a: usize) -> &str {
     s.get(a.min(s.len())..).unwrap_or("")
 }
 
-/// Formats like Python's `f"{v:.3f}".rstrip("0").rstrip(".")`, and "-0" as "0".
+/// A number as files write it: at most three decimals, no trailing zeros, "-0" as "0".
 pub fn fmt_num(v: f64) -> String {
     if !v.is_finite() {
-        return py_special(v);
+        return special(v);
     }
     let s = format!("{v:.3}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s == "-0" || s.is_empty() { "0".to_string() } else { s.to_string() }
 }
 
-/// Python's `f"{v:g}"`: six significant digits, no trailing zeros, scientific notation for
-/// exponents below -4 or from 6 on.
+/// A number with six significant digits, no trailing zeros, scientific notation for exponents below
+/// -4 or from 6 on.
 pub fn fmt_g(v: f64) -> String {
     if !v.is_finite() {
-        return py_special(v);
+        return special(v);
     }
     if v == 0.0 {
         return if v.is_sign_negative() { "-0".into() } else { "0".into() };
@@ -59,7 +59,7 @@ pub fn fmt_g(v: f64) -> String {
     if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s }
 }
 
-fn py_special(v: f64) -> String {
+fn special(v: f64) -> String {
     if v.is_nan() {
         "nan".into()
     } else if v > 0.0 {
@@ -69,151 +69,53 @@ fn py_special(v: f64) -> String {
     }
 }
 
-/// Python's `round()`: halves go to the even neighbour.
-pub fn round_half_even(v: f64) -> f64 {
-    let r = v.round();
-    if (v - v.trunc()).abs() == 0.5 { 2.0 * (v / 2.0).round() } else { r }
-}
-
-/// Python's `float(s)` for the plain decimal numbers that diagram files contain.
+/// A plain decimal number as diagram files write it (`1.5`, `-2`, `1.`, `1e-07`), finite; `None` otherwise.
 pub fn parse_float(s: &str) -> Option<f64> {
     let t = strip(s);
     let body = t.strip_prefix(['+', '-']).unwrap_or(t);
-    let lower = body.to_ascii_lowercase();
-    if lower.contains("inf") || lower.contains("nan") || body.contains('_') {
-        return match lower.as_str() {
-            "inf" | "infinity" => Some(if t.starts_with('-') { f64::NEG_INFINITY } else { f64::INFINITY }),
-            "nan" => Some(f64::NAN),
-            _ => None,
-        };
+    // digits, a point, an exponent (`1e-07`, as `fmt_g` writes tiny numbers): no `inf`, `nan` or `_`
+    if body.is_empty()
+        || !body.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'e' | b'E' | b'+' | b'-'))
+    {
+        return None;
     }
-    t.parse().ok()
+    t.parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
-/// Python's `repr()` of a string, for error messages that match the Python app's.
-pub fn py_repr(s: &str) -> String {
-    let quote = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
-    let mut out = String::from(quote);
-    for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c == quote => {
-                out.push('\\');
-                out.push(c);
-            }
-            c if (c as u32) < 0x20 || c as u32 == 0x7f => out.push_str(&format!("\\x{:02x}", c as u32)),
-            c if c.is_control() => out.push_str(&format!("\\x{:02x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push(quote);
-    out
+/// A number, or a message that names the text.
+pub fn number(s: &str) -> Result<f64, String> {
+    parse_float(s).ok_or_else(|| format!("'{}' is not a number", strip(s)))
 }
 
-/// Python's `float(s)`, with its error message.
-pub fn py_float(s: &str) -> Result<f64, String> {
-    parse_float(s).ok_or_else(|| format!("could not convert string to float: {}", py_repr(s)))
-}
-
-/// Python's `int(s)`, with its error message.
-pub fn py_int(s: &str) -> Result<i64, String> {
+/// A whole number, or a message that names the text.
+pub fn integer(s: &str) -> Result<i64, String> {
     let t = strip(s);
     let body = t.strip_prefix(['+', '-']).unwrap_or(t);
     let ok = !body.is_empty() && body.bytes().all(|b| b.is_ascii_digit());
-    ok.then(|| t.parse::<i64>().ok())
-        .flatten()
-        .ok_or_else(|| format!("invalid literal for int() with base 10: {}", py_repr(s)))
+    ok.then(|| t.parse::<i64>().ok()).flatten().ok_or_else(|| format!("'{t}' is not a whole number"))
 }
 
-/// Python's `x % m` for floats: the result has the sign of `m`.
-pub fn py_mod(x: f64, m: f64) -> f64 {
-    let r = x % m;
-    if r != 0.0 && (r < 0.0) != (m < 0.0) { r + m } else { r }
-}
-
-/// Python's `sum()` of floats: compensated (Neumaier) summation, as Python does it since 3.12.
-pub fn py_sum(values: impl IntoIterator<Item = f64>) -> f64 {
-    let (mut f, mut c) = (0.0f64, 0.0f64);
-    for x in values {
-        let t = f + x;
-        if f.abs() >= x.abs() {
-            c += (f - t) + x;
-        } else {
-            c += (x - t) + f;
-        }
-        f = t;
-    }
-    if c != 0.0 && c.is_finite() { f + c } else { f }
-}
-
-/// Python's `round(v, digits)`: the exact binary value rounded half to even, in decimal.
-pub fn py_round(v: f64, digits: usize) -> f64 {
+/// `v` rounded to `digits` decimals (halves away from zero).
+pub fn round_to(v: f64, digits: i32) -> f64 {
     if !v.is_finite() {
         return v;
     }
-    // the exact decimal expansion, then rounding on the digits
-    let s = format!("{:.60}", v.abs());
-    let Some((int, frac)) = s.split_once('.') else { return v };
-    let (keep, rest) = frac.split_at(digits.min(frac.len()));
-    let mut digits_str: Vec<u8> = int.bytes().chain(keep.bytes()).collect();
-    let first = rest.bytes().next().unwrap_or(b'0');
-    let tail_nonzero = rest.bytes().skip(1).any(|c| c != b'0');
-    let last_odd = digits_str.last().is_some_and(|c| (c - b'0') % 2 == 1);
-    let up = first > b'5' || (first == b'5' && (tail_nonzero || last_odd));
-    if up {
-        let mut i = digits_str.len();
-        loop {
-            if i == 0 {
-                digits_str.insert(0, b'1');
-                break;
-            }
-            i -= 1;
-            match digits_str.get_mut(i) {
-                Some(c) if *c == b'9' => *c = b'0',
-                Some(c) => {
-                    *c += 1;
-                    break;
-                }
-                None => break,
-            }
-        }
-    }
-    let n = digits_str.len();
-    let (a, b) = digits_str.split_at(n - keep.len());
-    let text = format!("{}.{}", String::from_utf8_lossy(a), String::from_utf8_lossy(b));
-    let r: f64 = text.parse().unwrap_or(v.abs());
-    if v < 0.0 { -r } else { r }
+    let f = 10f64.powi(digits);
+    let r = (v * f).round() / f;
+    if r == 0.0 { 0.0 } else { r }
 }
 
-/// The first code points of Unicode's blocks of decimal digits (category Nd), each followed by
-/// the other nine: what Python's `\d` and `int()` accept.
-const DECIMAL_ZEROS: &[u32] = &[
-    0x30, 0x660, 0x6f0, 0x7c0, 0x966, 0x9e6, 0xa66, 0xae6, 0xb66, 0xbe6, 0xc66, 0xce6, 0xd66, 0xde6, 0xe50,
-    0xed0, 0xf20, 0x1040, 0x1090, 0x17e0, 0x1810, 0x1946, 0x19d0, 0x1a80, 0x1a90, 0x1b50, 0x1bb0, 0x1c40,
-    0x1c50, 0xa620, 0xa8d0, 0xa900, 0xa9d0, 0xa9f0, 0xaa50, 0xabf0, 0xff10, 0x104a0, 0x10d30, 0x10d40,
-    0x11066, 0x110f0, 0x11136, 0x111d0, 0x112f0, 0x11450, 0x114d0, 0x11650, 0x116c0, 0x116d0, 0x116da,
-    0x11730, 0x118e0, 0x11950, 0x11bf0, 0x11c50, 0x11d50, 0x11da0, 0x11f50, 0x16130, 0x16a60, 0x16ac0,
-    0x16b50, 0x16d70, 0x1ccf0, 0x1d7ce, 0x1d7d8, 0x1d7e2, 0x1d7ec, 0x1d7f6, 0x1e140, 0x1e2f0, 0x1e4f0,
-    0x1e5f1, 0x1e950, 0x1fbf0,
-];
-
-/// The value of a decimal digit as Python's regular expressions (`\d`) and `int()` see it,
-/// in any script.
-pub fn py_decimal(c: char) -> Option<u32> {
-    let c = c as u32;
-    DECIMAL_ZEROS.iter().find(|z| (**z..**z + 10).contains(&c)).map(|z| c - z)
+/// A digit's value (ASCII digits only).
+pub fn digit(c: char) -> Option<u32> {
+    c.to_digit(10)
 }
 
-/// Python's `str.isupper()`: at least one cased character, and no lowercase one.  (Titlecase
-/// letters such as ǅ count as cased for Python, not here; names in diagrams don't use them.)
-pub fn py_isupper(s: &str) -> bool {
+/// All capitals: at least one cased character, and no lowercase one.
+pub fn is_all_caps(s: &str) -> bool {
     s.chars().any(|c| c.is_uppercase()) && !s.chars().any(|c| c.is_lowercase())
 }
 
-/// Python's `str[:1].upper() + str[1:]`.
+/// The first character in upper case.
 pub fn cap_first(s: &str) -> String {
     let mut ch = s.chars();
     match ch.next() {
@@ -222,7 +124,7 @@ pub fn cap_first(s: &str) -> String {
     }
 }
 
-/// Python's `str[:1].lower() + str[1:]`.
+/// The first character in lower case.
 pub fn lower_first(s: &str) -> String {
     let mut ch = s.chars();
     match ch.next() {
@@ -236,33 +138,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn numbers_as_python_writes_them() {
+    fn numbers_as_files_write_them() {
         assert_eq!(fmt_num(2.0), "2");
         assert_eq!(fmt_num(2.5), "2.5");
         assert_eq!(fmt_num(-0.0), "0");
         assert_eq!(fmt_num(-0.0001), "0");
         assert_eq!(fmt_g(1.5), "1.5");
-        assert_eq!(py_round(2.675, 2), 2.67);
-        assert_eq!(py_round(0.0625, 3), 0.062);
-        assert_eq!(py_round(0.0635, 3), 0.064);
-        assert_eq!(py_round(-1.0005, 3), -1.0);
-        assert_eq!(py_round(9.9996, 3), 10.0);
-        assert_eq!(py_round(9.25, 0), 9.0);
         assert_eq!(fmt_g(1e-7), "1e-07");
         assert_eq!(fmt_g(123456789.0), "1.23457e+08");
         assert_eq!(fmt_g(-2.0), "-2");
-        assert_eq!(round_half_even(2.5), 2.0);
-        assert_eq!(round_half_even(3.5), 4.0);
+        assert_eq!(round_to(2.6751, 2), 2.68);
+        assert_eq!(round_to(-1.0005, 3), -1.001);
+        assert_eq!(round_to(9.9996, 3), 10.0);
+        assert_eq!(round_to(-0.0001, 3), 0.0);
     }
 
     #[test]
-    fn python_messages_and_modulo() {
-        assert_eq!(py_float("x").unwrap_err(), "could not convert string to float: 'x'");
-        assert_eq!(py_repr("it's"), "\"it's\"");
-        assert_eq!(py_int(" 2 "), Ok(2));
-        assert_eq!(py_int("2.0").unwrap_err(), "invalid literal for int() with base 10: '2.0'");
-        assert_eq!(py_mod(-30.0, 360.0), 330.0);
-        assert_eq!(py_mod(370.0, 360.0), 10.0);
+    fn messages() {
+        assert_eq!(number("x").unwrap_err(), "'x' is not a number");
+        assert_eq!(integer(" 2 "), Ok(2));
+        assert_eq!(integer("2.0").unwrap_err(), "'2.0' is not a whole number");
+        assert_eq!(number("inf").ok(), None);
+        assert_eq!(number("nan").ok(), None);
     }
 
     #[test]

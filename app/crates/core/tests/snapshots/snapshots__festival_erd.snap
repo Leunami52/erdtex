@@ -255,7 +255,7 @@ CREATE TABLE PersonPhone (
 );
 
 -- derived attributes; the formulas are written as in the diagram
-CREATE VIEW PersonView AS SELECT t.*, (FirstName || ' ' || LastName) AS fullName FROM Person t;
+CREATE VIEW PersonView AS SELECT t.*, (firstName || ' ' || lastName) AS fullName FROM Person t;
 
 -- not enforced by this schema (needs triggers or the application):
 --   each Musician has, in plays in, Band: at least 1
@@ -449,7 +449,7 @@ CREATE TABLE PersonPhone (
 );
 
 -- derived attributes; the formulas are written as in the diagram
-CREATE VIEW PersonView AS SELECT t.*, (FirstName || ' ' || LastName) AS fullName FROM Person t;
+CREATE VIEW PersonView AS SELECT t.*, (firstName || ' ' || lastName) AS fullName FROM Person t;
 
 -- not enforced by this schema (needs triggers or the application):
 --   each Musician has, in plays in, Band: at least 1

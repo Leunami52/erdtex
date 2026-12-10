@@ -3,7 +3,7 @@ id = "REL-23"
 title = "An associative entity type gets a relation of its own"
 kind = "conversion"
 applies = ["associative entity type", "relation"]
-see = ["ER-41", "ER-42", "REL-2", "REL-20", "REL-21", "REL-22"]
+see = ["ER-41", "ER-42", "REL-11", "REL-13", "REL-14", "REL-20"]
 +++
 **Rule.** An associative entity type **becomes** a relation of its own, whatever its cardinalities; the
 relationship types that take part in it refer to its primary key, as to an entity type's.
@@ -12,8 +12,8 @@ relationship types that take part in it refer to its primary key, as to an entit
 
 - Its primary key is the one its relationship type would get as a relation of its own (`rm=table`): for
   many-to-many all its participants' keys, for one-to-many the key of the side that identifies it, for
-  more than two participants as for any such relationship type (REL-4, REL-5). Its own key attributes
-  join it, as for any relationship type (REL-2).
+  more than two participants as for any such relationship type (REL-13, REL-14). Its own key attributes
+  join it, as for any relationship type (REL-11).
 - A relationship type that takes part in it is converted as usual, with the associative entity type as
   one of its sides: its foreign key to it consists of all the columns of that primary key. Where the
   rules put a foreign key into the associative entity type's relation (a single side), it goes there.

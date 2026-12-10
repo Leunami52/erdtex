@@ -1,0 +1,14 @@
+% NOT NULL (!), default values, check constraints and unique groups; a Chen attribute with the same as options
+\entity{product}(0,0){Product}
+\attributes[anchor=north]{product}{*Product no : integer, !Name : varchar(60), !Price : numeric(8,2) [default=0, check={Price >= 0}], Status : varchar(10) [default='new', check={status IN ('new', 'old')}], +!Code : varchar(12), Origin{!Country [unique=origin], Region [unique=origin]}}
+\entity{supplier}(8,0){Supplier}
+\attributes[anchor=north]{supplier}{*Supplier no : integer, !Name : varchar(60) [unique=name], City : varchar(40) [unique=name], \{Phone\} : varchar(20) [check={Phone <> ''}]}
+\relationship{supplies}(4,0){supplies}
+\attributes[anchor=south]{supplies}{Since : date [default=CURRENT_DATE]}
+\link{product}{supplies}{n}
+\link{supplies}{supplier}{n}
+\entity{customer}(0,-6){Customer}
+\attribute[key, of=customer]{cid}(-2.5,-4.5){Customer no}
+\attribute[required, default=0, check={Credit >= 0}, type=numeric(10,2), of=customer]{credit}(2.5,-4.5){Credit}
+\attribute[unique=contact, of=customer]{email}(2.5,-7.5){Email}
+\attribute[unique=contact, of=customer]{phone}(-2.5,-7.5){Phone}

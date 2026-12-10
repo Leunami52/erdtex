@@ -1,7 +1,7 @@
 <script lang="ts">
-  // The attributes of a list, top to bottom: ticks for key and unique, the name (indented for
-  // parts of a composite attribute), the data type; buttons below; the kind and formula of the
-  // current row.  The "next attribute" keys (Shift+Enter) commit the name and start the next.
+  // The attributes of a list, top to bottom: ticks for key, unique and required (NOT NULL), the name
+  // (indented for parts of a composite attribute), the data type; buttons below; the kind and formula
+  // of the current row, and its default, check and unique group (for the SQL, not drawn).  The "next attribute" keys (Shift+Enter) commit the name and start the next.
   import { tick } from "svelte";
   import type { Outcome } from "../../lib/app.svelte";
   import { type_presets } from "../../lib/core";
@@ -72,6 +72,7 @@
         <tr>
           <th>Key</th>
           <th title="Unique: a further candidate key. It isn't drawn, and becomes UNIQUE in SQL.">Uniq.</th>
+          <th title="Required: NOT NULL in SQL (!name in the file). It isn't drawn; a key always is.">Req.</th>
           <th class="wide">Attribute</th>
           <th>Data type</th>
         </tr>
@@ -81,6 +82,15 @@
           <tr class:current={k === current} onfocusin={() => (current = k)} onclick={() => (current = k)}>
             <td><input type="checkbox" checked={r.key} data-key={k} onchange={(e) => apply(`attr.key.${k}`, String(e.currentTarget.checked))} /></td>
             <td><input type="checkbox" checked={r.unique} data-unique={k} onchange={(e) => apply(`attr.unique.${k}`, String(e.currentTarget.checked))} /></td>
+            <td>
+              <input
+                type="checkbox"
+                checked={r.required}
+                disabled={r.key || r.kind !== "normal"}
+                data-required={k}
+                onchange={(e) => apply(`attr.required.${k}`, String(e.currentTarget.checked))}
+              />
+            </td>
             <td class="wide">
               <input
                 class="name"
@@ -144,6 +154,36 @@
         placeholder="SQL expression (optional)"
         title="Computes the attribute in a view of the relational schema"
         onchange={(e) => changed(e.currentTarget) && apply(`attr.formula.${current}`, e.currentTarget.value)}
+      />
+    {/if}
+    {#if row && row.kind === "normal" && !row.composite}
+      <label for="attr-default">Default</label>
+      <input
+        id="attr-default"
+        use:orig={row.default}
+        placeholder="SQL, e.g. 0 or 'new' (not drawn)"
+        title="The column's DEFAULT in SQL"
+        onchange={(e) => changed(e.currentTarget) && apply(`attr.default.${current}`, e.currentTarget.value)}
+      />
+    {/if}
+    {#if row && row.kind !== "derived" && !row.composite}
+      <label for="attr-check">Check</label>
+      <input
+        id="attr-check"
+        use:orig={row.check}
+        placeholder="SQL, e.g. Price >= 0 (not drawn)"
+        title="A CHECK constraint in SQL; names of columns are written as the script writes them"
+        onchange={(e) => changed(e.currentTarget) && apply(`attr.check.${current}`, e.currentTarget.value)}
+      />
+    {/if}
+    {#if row && row.kind === "normal"}
+      <label for="attr-group">Unique with</label>
+      <input
+        id="attr-group"
+        use:orig={row.group}
+        placeholder="a group name (not drawn)"
+        title="The attributes with the same group name are one candidate key together: UNIQUE (…) in SQL"
+        onchange={(e) => changed(e.currentTarget) && apply(`attr.group.${current}`, e.currentTarget.value)}
       />
     {/if}
   </div>

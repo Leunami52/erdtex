@@ -89,6 +89,17 @@ pub struct DecisionView {
     pub options: Vec<OptionView>,
     /// the rule in the rule books that describes it
     pub rule: &'static str,
+    /// the current choice is stored in the diagram
+    pub stored: bool,
+}
+
+/// A choice stored in the diagram that no decision uses any more.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OutdatedView {
+    pub element_id: String,
+    pub key: String,
+    pub value: String,
+    pub reason: String,
 }
 
 /// An attribute in the data types table.
@@ -115,6 +126,8 @@ pub struct View {
     pub er: bool,
     pub output: String,
     pub decisions: Vec<DecisionView>,
+    /// stored choices that no longer apply
+    pub outdated: Vec<OutdatedView>,
     pub types: Vec<TypeRow>,
     pub problems: Vec<ProblemRow>,
     /// the number of problems of the transformation (the tab's title)
@@ -195,6 +208,7 @@ pub fn view(doc: &Document, opts: &Options) -> View {
             default: d.default,
             minor: d.minor,
             rule: d.rule,
+            stored: d.stored,
             options: d
                 .options
                 .iter()
@@ -258,10 +272,21 @@ pub fn view(doc: &Document, opts: &Options) -> View {
         text: format!("Not enforced by the schema: {t}"),
         element_id: None,
     }));
+    let outdated = schema
+        .outdated
+        .iter()
+        .map(|o| OutdatedView {
+            element_id: o.element_id.clone(),
+            key: o.key.clone(),
+            value: o.value.clone(),
+            reason: o.reason.clone(),
+        })
+        .collect();
     View {
         er: true,
         output,
         decisions,
+        outdated,
         types,
         problems,
         issues: schema.issues.len(),
@@ -276,6 +301,13 @@ fn opts_mut(body: &mut Body) -> Option<&mut Opts> {
         Body::Edge(e) => Some(&mut e.opts),
         _ => None,
     }
+}
+
+/// Removes a stored choice (`key`) of `element_id` that no longer applies.
+pub fn remove_outdated(ed: &mut Editor, element_id: &str, key: &str) -> bool {
+    let Some(el) = ed.doc().by_id(element_id).map(|e| e.key) else { return false };
+    let key = key.to_string();
+    ed.apply("Remove a stored choice", |ed| crate::rules::remove_option(ed.session_mut().doc_mut(), el, &key))
 }
 
 /// Chooses option `index` of the decision about `element_id`.

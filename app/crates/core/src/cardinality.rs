@@ -21,7 +21,7 @@ use std::fmt;
 use crate::document::Document;
 use crate::latex_text::plain_text;
 use crate::model::{Body, Edge, ElementKey};
-use crate::text::{py_decimal, strip};
+use crate::text::{digit, strip};
 
 /// `\setup{card notation=...}`: n-notation.
 pub const N_NOTATION: &str = "n";
@@ -44,7 +44,7 @@ pub fn notation_name(notation: &str) -> &'static str {
 pub struct Count(String);
 
 impl Count {
-    /// From decimal digits of any script (leading zeros are dropped).
+    /// From decimal digits (leading zeros are dropped).
     fn from_digits(digits: &[u32]) -> Count {
         let s: String = digits.iter().filter_map(|d| char::from_digit(*d, 10)).collect();
         let s = s.trim_start_matches('0');
@@ -142,7 +142,7 @@ impl Card {
 
 /// A run of decimal digits at the start of `chars`: their values.
 fn digit_run(chars: &[char]) -> Vec<u32> {
-    chars.iter().map_while(|c| py_decimal(*c)).collect()
+    chars.iter().map_while(|c| digit(*c)).collect()
 }
 
 /// `\d+|\*|[a-z]` at the start, as the maximum of a label: (count, length).
@@ -616,7 +616,7 @@ mod tests {
             parse_card(Some("(0012,99999999999999999999999)")).hi.map(|h| h.to_string()).as_deref(),
             Some("99999999999999999999999")
         );
-        assert_eq!(parse_card(Some("(١,٣)")).hi, Some(Count::from(3)));
+        assert!(!parse_card(Some("(١,٣)")).known, "ASCII digits only");
         assert_eq!(n_form(&parse_card(Some("mc"))), Some("cn"));
         assert_eq!(min_max_form(&parse_card(Some("n"))), "(1,*)");
         assert_eq!(crow_kind(Some(" N ")), Some("n"));

@@ -77,6 +77,10 @@ fn attr_row(r: &AttrRow) -> String {
         ("composite", r.composite.to_string()),
         ("kind", s(r.kind)),
         ("formula", s(&r.formula)),
+        ("required", r.required.to_string()),
+        ("default", s(&r.default)),
+        ("check", s(&r.check)),
+        ("group", s(&r.group)),
     ])
 }
 
@@ -244,7 +248,16 @@ pub fn relational(v: &rmwindow::View) -> String {
             ("default", d.default.to_string()),
             ("minor", d.minor.to_string()),
             ("rule", s(d.rule)),
+            ("stored", d.stored.to_string()),
             ("options", arr(options)),
+        ])
+    });
+    let outdated = v.outdated.iter().map(|o| {
+        obj(&[
+            ("element", s(&o.element_id)),
+            ("key", s(&o.key)),
+            ("value", s(&o.value)),
+            ("reason", s(&o.reason)),
         ])
     });
     let types = v.types.iter().map(|r| {
@@ -266,6 +279,7 @@ pub fn relational(v: &rmwindow::View) -> String {
         ("er", v.er.to_string()),
         ("output", s(&v.output)),
         ("decisions", arr(decisions)),
+        ("outdated", arr(outdated)),
         ("types", arr(types)),
         ("problems", arr(problems)),
         ("issues", v.issues.to_string()),
@@ -274,7 +288,8 @@ pub fn relational(v: &rmwindow::View) -> String {
     ])
 }
 
-pub fn conversion(c: &Conversion) -> String {
+/// `outdated`: (element key, what it is, the answer, why it no longer applies).
+pub fn conversion(c: &Conversion, outdated: &[(u64, String, String, String)]) -> String {
     let choices = c.choices.iter().map(|ch| {
         obj(&[
             ("key", s(&ch.key)),
@@ -284,12 +299,24 @@ pub fn conversion(c: &Conversion) -> String {
             ("default", s(&ch.default)),
             ("current", s(&ch.current)),
             ("rule", s(ch.rule)),
+            ("stored", ch.stored.to_string()),
         ])
     });
     obj(&[
         ("text", s(&c.doc.to_text())),
         ("choices", arr(choices)),
         ("report", arr(c.report.iter().map(|r| s(r)))),
+        (
+            "outdated",
+            arr(outdated.iter().map(|(key, what, value, reason)| {
+                obj(&[
+                    ("element", key.to_string()),
+                    ("what", s(what)),
+                    ("value", s(value)),
+                    ("reason", s(reason)),
+                ])
+            })),
+        ),
     ])
 }
 

@@ -114,7 +114,7 @@ fn editor_gfx(doc: &Document, language: LabelLanguage, grid: bool) -> (Vec<Gfx>,
 pub fn editor_svg(doc: &Document, language: LabelLanguage, grid: bool) -> String {
     let (gfx, (x0, y0, x1, y1)) = editor_gfx(doc, language, grid);
     let d = svg::draw(&gfx, &svg::Options::export(TextMode::Outlines));
-    let n = |v: f64| crate::text::fmt_g(crate::text::py_round(v, 3));
+    let n = |v: f64| crate::text::fmt_g(crate::text::round_to(v, 3));
     format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{} {} {} {}\" width=\"{}pt\" height=\"{}pt\">\
          <title>ERDTeX</title><defs>{}</defs><g transform=\"scale(1 -1)\">{}</g></svg>\n",

@@ -34,7 +34,7 @@ use crate::document::{Document, Kind};
 use crate::latex_text::plain_text;
 use crate::model::{AttrItem, AttributeTree, Body, Coord, Edge, ElementKey, Node, Options};
 use crate::texscan::ParseError;
-use crate::text::{is_space, py_mod, py_sum, round_half_even, strip};
+use crate::text::{is_space, strip};
 
 const OBJECT: &[&str] = &["abstract", "subtype"];
 const GENERIC_TYPES: &[&str] = &[
@@ -53,6 +53,18 @@ pub struct ConversionChoice {
     pub current: String,
     /// the rule in the rule books that describes it
     pub rule: &'static str,
+    /// the elements of the GSM diagram it is about: its answer is stored on them (`er=…`)
+    pub anchors: Vec<ElementKey>,
+    /// the current answer comes from the GSM diagram (and wasn't changed)
+    pub stored: bool,
+}
+
+/// An answer stored in the GSM diagram (`er=…`) that no question uses any more.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OutdatedAnswer {
+    pub element: ElementKey,
+    pub value: String,
+    pub reason: String,
 }
 
 /// Where attribute names come from.
@@ -88,6 +100,8 @@ pub struct Conversion {
     pub doc: Document,
     pub choices: Vec<ConversionChoice>,
     pub report: Vec<String>,
+    /// answers stored in the GSM diagram that no question uses any more
+    pub outdated: Vec<OutdatedAnswer>,
 }
 
 /// `re.sub(r"[^A-Za-z0-9]+", "_", plain_text(text)).strip("_").lower() or "r"`
@@ -324,6 +338,30 @@ impl<'a> Converter<'a> {
         ident
     }
 
+    /// The element of `key` in the GSM diagram (a node by its id).
+    fn key_of_id(&self, id: &str) -> Option<ElementKey> {
+        self.g.by_id(id).map(|e| e.key)
+    }
+
+    /// The element of a line of the GSM diagram.
+    fn key_of_edge(&self, e: &Edge) -> Option<ElementKey> {
+        self.g
+            .elements
+            .iter()
+            .find(|el| matches!(&el.body, Body::Edge(x) if std::ptr::eq(x, e)))
+            .map(|el| el.key)
+    }
+
+    /// The answer stored on the elements (`er=…`), if one of them has one.
+    fn stored_answer(&self, anchors: &[ElementKey]) -> Option<String> {
+        anchors.iter().find_map(|k| match &self.g.get(*k)?.body {
+            Body::Node(n) => n.opts.get("er").map(|v| strip(v).to_string()),
+            Body::Edge(e) => e.opts.get("er").map(|v| strip(v).to_string()),
+            _ => None,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn choose(
         &mut self,
         rule: &'static str,
@@ -332,13 +370,17 @@ impl<'a> Converter<'a> {
         question: String,
         options: Vec<(&str, &str, String)>,
         default: &str,
+        anchors: Vec<ElementKey>,
     ) -> String {
         let options: Vec<(String, String, String)> =
             options.into_iter().map(|(v, t, e)| (v.to_string(), t.to_string(), e)).collect();
-        let mut current = self.st.choices.get(&key).cloned().unwrap_or_else(|| default.to_string());
-        if !options.iter().any(|o| o.0 == current) {
-            current = default.to_string();
-        }
+        let valid = |v: &str| options.iter().any(|o| o.0 == v);
+        // what the dialog changed; else what the GSM diagram stores; else the default
+        let (current, stored) = match (self.st.choices.get(&key), self.stored_answer(&anchors)) {
+            (Some(v), _) if valid(v) => (v.clone(), false),
+            (_, Some(v)) if valid(&v) => (v, true),
+            _ => (default.to_string(), false),
+        };
         self.choices.push(ConversionChoice {
             key,
             title,
@@ -347,8 +389,37 @@ impl<'a> Converter<'a> {
             default: default.into(),
             current: current.clone(),
             rule,
+            anchors,
+            stored,
         });
         current
+    }
+
+    /// The answers stored in the GSM diagram that no question used.
+    fn outdated(&self) -> Vec<OutdatedAnswer> {
+        let mut out = Vec::new();
+        for el in &self.g.elements {
+            let value = match &el.body {
+                Body::Node(n) => n.opts.get("er"),
+                Body::Edge(e) => e.opts.get("er"),
+                _ => None,
+            };
+            let Some(value) = value.map(|v| strip(v).to_string()) else { continue };
+            match self.choices.iter().find(|c| c.anchors.contains(&el.key)) {
+                None => out.push(OutdatedAnswer {
+                    element: el.key,
+                    value,
+                    reason: "the conversion asks nothing about this element any more".into(),
+                }),
+                Some(c) if !c.options.iter().any(|o| o.0 == value) => out.push(OutdatedAnswer {
+                    element: el.key,
+                    reason: format!("'{value}' isn't an answer to the question {}", c.title),
+                    value,
+                }),
+                Some(_) => {}
+            }
+        }
+        out
     }
 
     fn entity(&mut self, gsm_id: &str, label: Option<String>, pos: Option<(f64, f64)>) -> String {
@@ -474,7 +545,8 @@ impl<'a> Converter<'a> {
         self.generalisations();
         self.keys();
         let doc = self.build(source)?;
-        Ok(Conversion { doc, choices: self.choices, report: self.report })
+        let outdated = self.outdated();
+        Ok(Conversion { doc, choices: self.choices, report: self.report, outdated })
     }
 
     // -- aggregations -----------------------------------------------------------------------
@@ -520,6 +592,7 @@ impl<'a> Converter<'a> {
                         ("entity", "Entity type", format!("An entity {name} with one relationship to each of {parts}.")),
                     ],
                     "relationship",
+                    self.key_of_id(&n.id).into_iter().collect(),
                 )
             } else if let ([], [r]) = (objs.as_slice(), refs.as_slice())
                 && r.command == "attribute"
@@ -544,6 +617,7 @@ impl<'a> Converter<'a> {
                         ),
                     ],
                     "entity",
+                    self.key_of_id(&n.id).into_iter().collect(),
                 )
             } else {
                 "entity".to_string()
@@ -610,7 +684,8 @@ impl<'a> Converter<'a> {
                         && let Some(member) = self.group_member(e.dst_id())
                     {
                         let label = if edge_label.is_empty() { self.label(e.dst_id()) } else { edge_label };
-                        self.multi_ref(&eid, &member, &label, Some(e.dst_id()));
+                        let anchors = self.key_of_edge(e).into_iter().collect();
+                        self.multi_ref(&eid, &member, &label, Some(e.dst_id()), anchors);
                     }
                 }
             }
@@ -651,7 +726,8 @@ impl<'a> Converter<'a> {
             self.name(&member)
         );
         self.report.push(msg);
-        self.multi_ref(&eid, &member, "contains", None);
+        let anchors = self.key_of_id(&n.id).into_iter().collect();
+        self.multi_ref(&eid, &member, "contains", None, anchors);
     }
 
     // -- attribute edges ----------------------------------------------------------------------
@@ -726,7 +802,8 @@ impl<'a> Converter<'a> {
                     self.report.push(msg);
                 } else if multi {
                     let label = if edge_label.is_empty() { self.label(t) } else { edge_label };
-                    self.multi_ref(&owner, t, &label, None);
+                    let anchors = self.key_of_edge(e).into_iter().collect();
+                    self.multi_ref(&owner, t, &label, None, anchors);
                 } else {
                     self.attrs_of(&owner).push((item(&nm), edge_label));
                 }
@@ -735,7 +812,8 @@ impl<'a> Converter<'a> {
             Some("grouping") => {
                 if let Some(member) = self.group_member(t) {
                     let label = if edge_label.is_empty() { self.label(t) } else { edge_label };
-                    self.multi_ref(&owner, &member, &label, Some(t));
+                    let anchors = self.key_of_edge(e).into_iter().collect();
+                    self.multi_ref(&owner, &member, &label, Some(t), anchors);
                 }
                 None
             }
@@ -770,7 +848,14 @@ impl<'a> Converter<'a> {
     }
 
     /// A multi-valued reference owner ->> target (representable or object).
-    fn multi_ref(&mut self, owner: &str, target: &str, label: &str, via: Option<&str>) {
+    fn multi_ref(
+        &mut self,
+        owner: &str,
+        target: &str,
+        label: &str,
+        via: Option<&str>,
+        anchors: Vec<ElementKey>,
+    ) {
         let tid = if self.kind(target) == Some("representable") {
             let key = format!("multi:{owner}:{target}:{}", slug(label));
             let (o, t, l) = (self.ent_label_plain(owner), self.name(target), plain_text(label));
@@ -792,6 +877,7 @@ impl<'a> Converter<'a> {
                     ),
                 ],
                 "entity",
+                anchors,
             );
             if mode == "attribute" {
                 let a = AttrItem { multivalued: true, ..item(&self.label(target)) };
@@ -858,6 +944,7 @@ impl<'a> Converter<'a> {
                         ("separate", "Two relationships", format!("'{l1}' and '{l2}' are different facts: two relationships.")),
                     ],
                     "merge",
+                    [self.key_of_edge(e), self.key_of_edge(bref.3)].into_iter().flatten().collect(),
                 );
                 if mode == "merge" {
                     done.insert(*b);
@@ -1003,7 +1090,7 @@ impl<'a> Converter<'a> {
         ];
         let c = |id: &str| {
             let (x, y) = pos.get(id).copied().unwrap_or((0.0, 0.0));
-            Coord::numeric(round_half_even(x * 10.0) / 10.0, round_half_even(y * 10.0) / 10.0).to_tex()
+            Coord::numeric((x * 10.0).round() / 10.0, (y * 10.0).round() / 10.0).to_tex()
         };
         let tree = |node: &str, items: Vec<AttrItem>, anchor: &str| {
             Body::Attributes(AttributeTree {
@@ -1086,7 +1173,7 @@ impl<'a> Converter<'a> {
                 (first.0 + 2.6, first.1 + 1.6)
             } else if !ps.is_empty() {
                 let n = ps.len() as f64;
-                (py_sum(ps.iter().map(|p| p.0)) / n, py_sum(ps.iter().map(|p| p.1)) / n)
+                ((ps.iter().map(|p| p.0)).sum::<f64>() / n, (ps.iter().map(|p| p.1)).sum::<f64>() / n)
             } else {
                 (0.0, 0.0)
             };
@@ -1128,8 +1215,8 @@ impl<'a> Converter<'a> {
         for (iid, sup, subs, _) in &self.isas {
             let (sx, sy) = pos.get(sup).copied().unwrap_or((0.0, 0.0));
             let n = subs.len().max(1) as f64;
-            let cx = py_sum(subs.iter().map(|x| pos.get(x).map_or(0.0, |p| p.0))) / n;
-            let cy = py_sum(subs.iter().map(|x| pos.get(x).map_or(0.0, |p| p.1))) / n;
+            let cx = (subs.iter().map(|x| pos.get(x).map_or(0.0, |p| p.0))).sum::<f64>() / n;
+            let cy = (subs.iter().map(|x| pos.get(x).map_or(0.0, |p| p.1))).sum::<f64>() / n;
             pos.insert(iid.clone(), (sx + 0.45 * (cx - sx), sy + 0.45 * (cy - sy)));
             set_size(&mut sizes, iid, (1.1, 0.8));
         }
@@ -1160,7 +1247,7 @@ impl<'a> Converter<'a> {
                 .flatten()
                 .filter_map(|m| pos.get(m).copied())
                 .filter(|p| *p != here)
-                .map(|p| py_mod((p.1 - here.1).atan2(p.0 - here.0).to_degrees(), 360.0))
+                .map(|p| ((p.1 - here.1).atan2(p.0 - here.0).to_degrees()).rem_euclid(360.0))
                 .collect();
             // the side farthest from every neighbour first (Python's stable sort keeps ties in order)
             let score = |angle: f64| {
@@ -1226,6 +1313,79 @@ fn relax(
 }
 
 /// The ER diagram for a GSM diagram.  `source`: the GSM file's name, for the comment on top.
+/// Stores a conversion's answers in the GSM diagram: `er=<answer>` on the elements of each question,
+/// and the settings in its `\setup` (`er attr names=…, er keys=…`). Only what differs is changed.
+pub fn store_answers(gsm: &mut Document, c: &Conversion, settings: &ConversionSettings) {
+    for ch in &c.choices {
+        for k in &ch.anchors {
+            let Some(el) = gsm.get_mut(*k) else { continue };
+            let opts = match &mut el.body {
+                Body::Node(n) => &mut n.opts,
+                Body::Edge(e) => &mut e.opts,
+                _ => continue,
+            };
+            if opts.get("er") != Some(ch.current.as_str()) {
+                opts.set("er", Some(&ch.current));
+                el.touch();
+            }
+        }
+    }
+    let names = match settings.attr_names {
+        AttrNames::Auto => "auto",
+        AttrNames::Type => "type",
+        AttrNames::Edge => "edge",
+    };
+    let keys = if settings.add_keys { "true" } else { "false" };
+    let setup = gsm.elements.iter().find(|e| matches!(e.body, Body::Setup(_))).map(|e| e.key);
+    match setup.and_then(|k| gsm.get_mut(k)) {
+        Some(el) => {
+            if let Body::Setup(st) = &mut el.body
+                && (st.opts.get("er attr names") != Some(names) || st.opts.get("er keys") != Some(keys))
+            {
+                st.opts.set("er attr names", Some(names));
+                st.opts.set("er keys", Some(keys));
+                el.touch();
+            }
+        }
+        None => {
+            let mut opts = crate::model::Options::new();
+            opts.set("er attr names", Some(names));
+            opts.set("er keys", Some(keys));
+            gsm.insert(0, Body::Setup(crate::model::Setup { opts }));
+        }
+    }
+}
+
+/// The settings a GSM diagram stores for its conversion (`\setup{er attr names=…, er keys=…}`).
+pub fn stored_settings(gsm: &Document) -> (Option<AttrNames>, Option<bool>) {
+    let mut out = (None, None);
+    for el in &gsm.elements {
+        if let Body::Setup(st) = &el.body {
+            if let Some(v) = st.opts.get("er attr names") {
+                out.0 = match strip(v) {
+                    "auto" => Some(AttrNames::Auto),
+                    "type" => Some(AttrNames::Type),
+                    "edge" => Some(AttrNames::Edge),
+                    _ => out.0,
+                };
+            }
+            if let Some(v) = st.opts.get("er keys") {
+                out.1 = match strip(v) {
+                    "true" => Some(true),
+                    "false" => Some(false),
+                    _ => out.1,
+                };
+            }
+        }
+    }
+    out
+}
+
+/// Removes the stored answer (`er=…`) of an element.
+pub fn remove_answer(gsm: &mut Document, element: ElementKey) {
+    crate::rules::remove_option(gsm, element, "er");
+}
+
 pub fn convert(
     gsm: &Document,
     settings: &ConversionSettings,

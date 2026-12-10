@@ -875,6 +875,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "devtool"
+version = "0.1.0"
+dependencies = [
+ "diagram-core",
+ "serde_json",
+]
+
+[[package]]
 name = "diagram-core"
 version = "0.1.0"
 dependencies = [
@@ -1117,7 +1125,7 @@ dependencies = [
 
 [[package]]
 name = "erdtex"
-version = "4.1.0"
+version = "4.2.0"
 dependencies = [
  "diagram-core",
  "libc",

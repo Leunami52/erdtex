@@ -4,7 +4,7 @@ use super::prims::Gfx;
 use super::{Fallible, Layout, length};
 use crate::geometry::{CM, COMPASS, Pt, Shape};
 use crate::model::{Coord, Options};
-use crate::text::{is_space, py_float, strip};
+use crate::text::{is_space, number, strip};
 
 /// `[-+]?\d*\.?\d+` at the start of `s`: its length, or 0.
 fn number_prefix(s: &str) -> usize {
@@ -250,7 +250,7 @@ impl Layout<'_> {
 /// Python's `float(x)` for an option value that is a number or missing.
 pub(super) fn float_opt(v: Option<&str>, default: f64) -> Fallible<f64> {
     match v.filter(|s| !s.is_empty()) {
-        Some(s) => py_float(s),
+        Some(s) => number(s),
         None => Ok(default),
     }
 }

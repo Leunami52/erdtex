@@ -21,7 +21,7 @@ use crate::rules::{
 };
 use crate::session::{Laid, Session};
 use crate::subdomains::{boxes_of, members};
-use crate::text::{py_round, round_half_even};
+use crate::text::round_to;
 
 /// The first line of what's copied: an element such as a note exists in both kinds of
 /// diagram.  As a comment it stays valid source, also when pasted into a text editor.
@@ -318,7 +318,7 @@ fn shifted(via: &str, dx: f64, dy: f64) -> String {
     parse_coord_list(via)
         .into_iter()
         .map(|p| match p {
-            Coord::Numeric { x, y } => Coord::numeric(py_round(x + dx, 3), py_round(y + dy, 3)).to_tex(),
+            Coord::Numeric { x, y } => Coord::numeric(round_to(x + dx, 3), round_to(y + dy, 3)).to_tex(),
             raw => raw.to_tex(),
         })
         .collect::<Vec<_>>()
@@ -513,9 +513,9 @@ impl Editor {
 
     fn snap(&self, v_cm: f64, free: bool) -> f64 {
         if free || self.snap_cm == 0.0 {
-            return py_round(v_cm, 3);
+            return round_to(v_cm, 3);
         }
-        py_round(round_half_even(v_cm / self.snap_cm) * self.snap_cm, 3)
+        round_to((v_cm / self.snap_cm).round() * self.snap_cm, 3)
     }
 
     // -- hit testing --------------------------------------------------------------------
@@ -677,7 +677,7 @@ impl Editor {
                 at = (px / CM, py / CM);
             }
         }
-        let coord = Coord::numeric(py_round(at.0, 3), py_round(at.1, 3));
+        let coord = Coord::numeric(round_to(at.0, 3), round_to(at.1, 3));
         if let Some(el) = self.body_mut(key) {
             match &mut el.body {
                 Body::Node(n) => {
@@ -1041,7 +1041,7 @@ impl Editor {
         for (k, orig) in &origins {
             match orig {
                 Origin::Pos(ox, oy) => {
-                    self.set_pos(*k, py_round(ox + dx, 3), py_round(oy + dy, 3));
+                    self.set_pos(*k, round_to(ox + dx, 3), round_to(oy + dy, 3));
                     if let Some(id) = self.doc().get(*k).and_then(|e| e.id()) {
                         moved.insert(id.to_string());
                     }
@@ -1054,7 +1054,7 @@ impl Editor {
                                 .zip(&s.points)
                                 .map(|(p, c)| match p {
                                     Some((px, py)) => {
-                                        Coord::numeric(py_round(px + dx, 3), py_round(py + dy, 3))
+                                        Coord::numeric(round_to(px + dx, 3), round_to(py + dy, 3))
                                     }
                                     None => c.clone(),
                                 })
@@ -1105,7 +1105,7 @@ impl Editor {
                     let is_note = matches!(el.body, Body::Note(_));
                     let id = el.id().map(str::to_string);
                     let Some(p) = self.movable_pos(k) else { continue };
-                    self.set_pos(k, py_round(p.0 + dx, 3), py_round(p.1 + dy, 3));
+                    self.set_pos(k, round_to(p.0 + dx, 3), round_to(p.1 + dy, 3));
                     if !is_note && let Some(id) = id {
                         ids.insert(id);
                     }
@@ -1115,7 +1115,7 @@ impl Editor {
                         if let Body::Subdomain(s) = &mut el.body {
                             for c in &mut s.points {
                                 if let Coord::Numeric { x, y } = c {
-                                    *c = Coord::numeric(py_round(*x + dx, 3), py_round(*y + dy, 3));
+                                    *c = Coord::numeric(round_to(*x + dx, 3), round_to(*y + dy, 3));
                                 }
                             }
                         }
@@ -1161,7 +1161,7 @@ impl Editor {
         let Some(this) = ovals.iter().find(|o| o.row == row).cloned() else { return };
         let (gx, gy) = grab;
         let (cx, cy) = (self.snap((x - gx) / CM, free), self.snap((y - gy) / CM, free));
-        let pos = (py_round(cx - this.origin.0 / CM, 2), py_round(cy - this.origin.1 / CM, 2));
+        let pos = (round_to(cx - this.origin.0 / CM, 2), round_to(cy - this.origin.1 / CM, 2));
         let Some(el) = self.body_mut(key) else { return };
         let Body::Attributes(t) = &mut el.body else { return };
         // the others would move to fill the gap: they stay where they are from now on
@@ -1170,8 +1170,8 @@ impl Editor {
                 && it.pos.is_none()
             {
                 it.pos = Some((
-                    py_round((o.shape.cx - o.origin.0) / CM, 2),
-                    py_round((o.shape.cy - o.origin.1) / CM, 2),
+                    round_to((o.shape.cx - o.origin.0) / CM, 2),
+                    round_to((o.shape.cy - o.origin.1) / CM, 2),
                 ));
             }
         }
@@ -1205,8 +1205,7 @@ impl Editor {
                     "south",
                     "south east",
                 ];
-                let i =
-                    (round_half_even(crate::text::py_mod(ang, 360.0) / 45.0) as i64).rem_euclid(8) as usize;
+                let i = (((ang).rem_euclid(360.0) / 45.0).round() as i64).rem_euclid(8) as usize;
                 let compass = compass.get(i).copied().unwrap_or("east");
                 let current = t.opts.get("anchor").filter(|a| !a.is_empty()).unwrap_or("east");
                 if current != compass
@@ -1317,7 +1316,7 @@ impl Editor {
         let (nx, ny) = (-(p3.1 - p0.1) / l, (p3.0 - p0.0) / l); // left normal
         let h = (x - mx) * nx + (y - my) * ny;
         let s = (h / (0.2936 * l)).clamp(-1.0, 1.0);
-        let bend = round_half_even(s.asin().to_degrees()) as i64;
+        let bend = (s.asin().to_degrees()).round() as i64;
         if let Some(el) = self.body_mut(key) {
             if let Body::Edge(e) = &mut el.body {
                 for k in ["bend left", "bend right", "out", "in", "looseness"] {
@@ -1839,7 +1838,7 @@ impl Editor {
             None => rename.get(r).cloned().unwrap_or_else(|| r.to_string()),
         };
         let mv = |c: &Coord| match c {
-            Coord::Numeric { x, y } => Coord::numeric(py_round(x + offset.0, 3), py_round(y + offset.1, 3)),
+            Coord::Numeric { x, y } => Coord::numeric(round_to(x + offset.0, 3), round_to(y + offset.1, 3)),
             raw => raw.clone(),
         };
         let mut added = Vec::new();
@@ -1931,7 +1930,7 @@ impl Editor {
         let cy = (min(|p| p.1) + max(|p| p.1)) / 2.0;
         let (mut dx, mut dy) = (self.snap(target.0, false) - cx, self.snap(target.1, false) - cy);
         let key = |x: f64, y: f64| {
-            ((py_round(x, 3) * 1000.0).round() as i64, (py_round(y, 3) * 1000.0).round() as i64)
+            ((round_to(x, 3) * 1000.0).round() as i64, (round_to(y, 3) * 1000.0).round() as i64)
         };
         let taken: HashSet<(i64, i64)> =
             self.doc().elements.iter().filter_map(|e| pos_of(&e.body)).map(|(x, y)| key(x, y)).collect();

@@ -284,8 +284,9 @@ pub fn split_tex(s: &str, sep: char) -> Vec<String> {
 }
 
 /// The items of an attribute list: split at the commas outside braces, as `split_tex`, then the
-/// pieces joined again (trimmed, with `,`) while a parenthesis is open, so that `numeric(8,2)` or
-/// `phone (home, work)` stay one item.  As `\er@attrlist` in the package.
+/// pieces joined again (trimmed, with `,`) while a parenthesis or a square bracket is open, so that
+/// `numeric(8,2)`, `phone (home, work)` or `Price [default=0, check=…]` stay one item.  As
+/// `\er@attrlist` in the package.
 pub fn split_items(s: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut acc: Option<String> = None;
@@ -298,8 +299,8 @@ pub fn split_items(s: &str) -> Vec<String> {
                 '\\' => {
                     chars.next();
                 }
-                '(' => depth += 1,
-                ')' => depth -= 1,
+                '(' | '[' => depth += 1,
+                ')' | ']' => depth -= 1,
                 _ => {}
             }
         }
@@ -396,6 +397,7 @@ mod tests {
         assert_eq!(split_items("a (b, c"), ["a (b,c"]);
         assert_eq!(split_items("\\( a, b"), ["\\( a", "b"]);
         assert_eq!(split_items("{x, (y}, z"), ["{x, (y},z"]);
+        assert_eq!(split_items("Price [default=0, unique=g], x"), ["Price [default=0,unique=g]", "x"]);
         assert_eq!(split_tex("a\\,b", ','), ["a\\,b"]);
         assert_eq!(strip_braces(" {a}{b} "), "{a}{b}");
         assert_eq!(strip_braces("{{x}}"), "{x}");

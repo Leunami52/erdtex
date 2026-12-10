@@ -5,7 +5,7 @@
 //! subscripts, a few symbols) and the usual special characters.  Unknown commands are
 //! dropped, their arguments kept.
 
-use crate::text::{is_alpha, is_space, round_half_even};
+use crate::text::{is_alpha, is_space};
 
 /// Font sizes relative to \normalsize = 10pt (article, 10pt).
 pub const SIZES: &[(&str, f64)] = &[
@@ -591,7 +591,7 @@ impl Parser<'_> {
             {
                 let w = parse_length_pt(&a, fmt.size);
                 if w > 0.0 {
-                    let k = round_half_even(w / (fmt.size / 2.0)).max(1.0) as usize;
+                    let k = (w / (fmt.size / 2.0)).round().max(1.0) as usize;
                     self.block.emit(&"\u{2002}".repeat(k), &fmt); // en spaces
                 }
             }

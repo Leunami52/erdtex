@@ -3,7 +3,7 @@
 //!
 //! Modules, in the direction of their dependencies:
 //!
-//! * [`text`]: string helpers that behave like the Python functions the format began with
+//! * [`text`]: how the file format reads white space and numbers, and writes numbers
 //! * [`texscan`]: the scanner for the file syntax (a TeX-like subset)
 //! * [`model`]: elements, coordinates, options, attribute items
 //! * [`document`]: a diagram file: reading, lossless writing, editing; the table of commands

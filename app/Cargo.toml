@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/core-wasm", "crates/pdf-wasm", "src-tauri"]
+members = ["crates/core", "crates/core-wasm", "crates/devtool", "crates/pdf-wasm", "src-tauri"]
 resolver = "3"
 
 [workspace.package]

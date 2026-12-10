@@ -3,7 +3,7 @@
 
 use unicode_normalization::UnicodeNormalization;
 
-use crate::text::{cap_first, is_space, lower_first, py_isupper};
+use crate::text::{cap_first, is_all_caps, is_space, lower_first};
 
 const TRANSLIT: &[(char, &str)] =
     &[('ä', "ae"), ('ö', "oe"), ('ü', "ue"), ('Ä', "Ae"), ('Ö', "Oe"), ('Ü', "Ue"), ('ß', "ss")];
@@ -49,7 +49,7 @@ fn starts_with_digit(s: &str) -> bool {
 pub fn column_ident(text: &str) -> String {
     let ws = words(text);
     let Some((first, rest)) = ws.split_first() else { return "col".into() };
-    let first = if !rest.is_empty() && !py_isupper(first) { lower_first(first) } else { first.clone() };
+    let first = if !rest.is_empty() && !is_all_caps(first) { lower_first(first) } else { first.clone() };
     let s = first + &rest.iter().map(|w| cap_first(w)).collect::<String>();
     if starts_with_digit(&s) { format!("_{s}") } else { s }
 }
@@ -65,7 +65,7 @@ pub fn relation_ident(text: &str) -> String {
 pub fn lower_ident(text: &str) -> String {
     let ws = words(text);
     let Some((first, rest)) = ws.split_first() else { return "rel".into() };
-    let first = if py_isupper(first) { first.clone() } else { lower_first(first) };
+    let first = if is_all_caps(first) { first.clone() } else { lower_first(first) };
     let s = first + &rest.iter().map(|w| cap_first(w)).collect::<String>();
     if starts_with_digit(&s) { format!("_{s}") } else { s }
 }
@@ -95,7 +95,7 @@ pub fn drawn_ident(text: &str) -> String {
 pub fn drawn_lower(text: &str) -> String {
     let s = drawn_ident(text);
     match split_words(text).first() {
-        Some(first) if py_isupper(first) => s,
+        Some(first) if is_all_caps(first) => s,
         _ => lower_first(&s),
     }
 }

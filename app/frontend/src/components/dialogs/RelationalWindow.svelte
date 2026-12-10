@@ -27,11 +27,20 @@
     options: Option[];
     /** the rule in the rule books that describes it */
     rule: string;
+    /** the current choice is stored in the diagram */
+    stored: boolean;
+  }
+  interface Outdated {
+    element: string;
+    key: string;
+    value: string;
+    reason: string;
   }
   interface RmView {
     er: boolean;
     output: string;
     decisions: Decision[];
+    outdated: Outdated[];
     types: { owner: string; name: string; type: string; guessed: boolean }[];
     problems: { severity: "error" | "warning" | "hint"; text: string; element: string | null }[];
     issues: number;
@@ -87,6 +96,7 @@
   }
 
   const choose = (d: Decision, i: number) => app.edit((x) => x.rm_choose(d.element, i, o.rel, o.fk));
+  const removeOutdated = (x: Outdated) => app.edit((d) => d.rm_remove_outdated(x.element, x.key));
 
   async function save() {
     const t = app.current;
@@ -129,7 +139,7 @@
     <legend
       >{d.title}{#if d.rule}
         <button class="rule" title="Open rule {d.rule} in the rule books" onclick={() => app.openRule(d.rule)} data-rule={d.rule}>{d.rule}</button
-        >{/if}</legend
+        >{/if}{#if d.stored}<span class="stored" title="This choice is stored in the diagram, so it stays the same on the next conversion"> · stored in the diagram</span>{/if}</legend
     >
     <p>{d.question}</p>
     {#each d.options as op, i}
@@ -174,6 +184,17 @@
               This diagram can be transformed without choices: the rules (ER → Relational in the rule books) determine every relation.<br /><br />Choices appear here for
               generalisations, 1:1 and c:c relationships, recursive relationships and some n-ary relationships.
             </p>
+          {/if}
+          {#if v.outdated.length}
+            <fieldset class="decision outdated" data-testid="rm-outdated">
+              <legend>Stored choices that no longer apply</legend>
+              {#each v.outdated as x}
+                <div class="outdated-row">
+                  <span><tt>{x.key}={x.value}</tt>: {x.reason}</span>
+                  <button onclick={() => removeOutdated(x)} data-remove={`${x.element}:${x.key}`}>Remove</button>
+                </div>
+              {/each}
+            </fieldset>
           {/if}
           {#each majors as d}{@render decision(d)}{/each}
           {#if minors.length}
@@ -385,6 +406,20 @@
   .decision {
     border: 1px solid var(--mid);
     margin: 0 0 8px;
+  }
+  .stored {
+    font-style: italic;
+    opacity: 0.75;
+  }
+  .outdated {
+    border-color: var(--warning, #c80);
+  }
+  .outdated-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 2px 0;
   }
   .rule {
     font: inherit;

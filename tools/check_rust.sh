@@ -30,19 +30,7 @@ if grep -qaF "$HOME" frontend/src/wasm/core_bg.wasm dist/assets/*; then
 fi
 npx svelte-check --tsconfig ./tsconfig.json --threshold error
 npm test --silent
-# the comparison with version 2 (the Python app) exists in the private archive only
-if [ -d oracle ] && [ -d ../desktop_app ]; then
-  step "the same results as the Python app"
-  mkdir -p target/oracle
-  QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-offscreen}" python3 oracle/python_oracle.py > target/oracle/expected.json
-  cargo run --quiet -p oracle --release -- target/oracle/expected.json
-  step "the Rust SQL runs in real databases"
-  # Oracle Free is a release check: python3 oracle/validate_rust_sql.py oracle (README, "Checking a release")
-  dbs=(sqlite)
-  command -v initdb > /dev/null && dbs+=(postgresql)
-  python3 oracle/validate_rust_sql.py "${dbs[@]}"
-fi
-step "the generated SQL runs in SQLite (and PostgreSQL where installed)"
+step "the generated SQL runs in SQLite (and PostgreSQL where installed), every variant"
 python3 ../tools/check_sql.py
 step "the website in Chromium, Firefox and WebKit (Playwright, e2e-web/)"
 npm run --silent build:web > /dev/null

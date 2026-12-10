@@ -37,7 +37,7 @@ use crate::document::{Document, Kind};
 use crate::geometry::{self as g, Shape};
 use crate::model::{Body, Element, Node, endpoint_id};
 use crate::style::{LabelLanguage, Style};
-use crate::text::{py_mod, round_half_even, strip};
+use crate::text::strip;
 
 /// What can fail while laying out an element: the message becomes a warning.
 pub type Fallible<T = ()> = Result<T, String>;
@@ -86,11 +86,14 @@ pub const LINE_WIDTHS: &[(&str, f64)] = &[
     ("ultra thick", 1.6),
 ];
 
+/// Added to the drawing order of attribute lists drawn as Chen ovals: after every element.
+const CHEN_ON_TOP: f64 = 1_000_000.0;
+
 /// The compass anchor nearest to a direction (degrees).
 pub fn octant_anchor(angle: f64) -> &'static str {
     const NAMES: [&str; 8] =
         ["east", "north east", "north", "north west", "west", "south west", "south", "south east"];
-    let k = round_half_even(py_mod(angle, 360.0) / 45.0) as i64;
+    let k = ((angle).rem_euclid(360.0) / 45.0).round() as i64;
     NAMES.get(k.rem_euclid(8) as usize).copied().unwrap_or("east")
 }
 
@@ -330,7 +333,11 @@ impl<'a> Layout<'a> {
         }
         for index in std::mem::take(&mut self.deferred_chen) {
             let Some(Body::Attributes(tree)) = doc.elements.get(index).map(|e| &e.body) else { continue };
-            self.with_gfx(index, |l, gfx| l.layout_chen(tree, index, gfx))?;
+            // the package draws the ovals after everything else, on top
+            self.with_gfx(index, |l, gfx| {
+                gfx.z += CHEN_ON_TOP;
+                l.layout_chen(tree, index, gfx)
+            })?;
         }
         for card in std::mem::take(&mut self.deferred_cards) {
             let gi = card.gfx;
@@ -417,7 +424,7 @@ mod tests {
         assert_eq!(plain_length(Some("2"), 0.0), 2.0);
         assert_eq!(length(None, 7.0), 7.0);
         assert_eq!(octant_anchor(-45.0), "south east");
-        assert_eq!(octant_anchor(22.5), "east"); // halves go to the even neighbour
+        assert_eq!(octant_anchor(22.5), "north east"); // a half rounds away from zero
         assert!(choose_side("auto", 1.0, 0.0));
         assert!(!choose_side("below", 1.0, 0.0));
     }
